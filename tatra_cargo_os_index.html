@@ -1,0 +1,4000 @@
+<!DOCTYPE html>
+<html lang="sk" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TATRA CARGO // OS v15.0 — Centrálny dispečing SR</title>
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Space Grotesk, Inter, JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Lucide Icons via CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            display: ['Space Grotesk', 'Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            carbon: '#0B0F17',
+            surface: '#131A26',
+            surfaceAlt: '#192232',
+            borderSlate: '#1E293B',
+            amberTatra: '#F59E0B',
+            emeraldTele: '#10B981',
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+
+    body {
+      background-color: #0B0F17;
+      color: #F1F5F9;
+      font-family: 'Inter', system-ui, sans-serif;
+      overflow-x: hidden;
+    }
+
+    h1, h2, h3, .font-display {
+      font-family: 'Space Grotesk', 'Inter', sans-serif;
+    }
+
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Jemný posuvník pre tabuľky a panely */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0B0F17;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #273549;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3B4E6B;
+    }
+
+    /* Animácia koridorov a značiek na mape SR */
+    @keyframes dashFlow {
+      to {
+        stroke-dashoffset: -32;
+      }
+    }
+
+    .route-animated {
+      stroke-dasharray: 7 9;
+      animation: dashFlow 1.6s linear infinite;
+    }
+
+    @keyframes pulseBeacon {
+      0% {
+        transform: scale(0.95);
+        opacity: 0.75;
+      }
+      70% {
+        transform: scale(1.65);
+        opacity: 0;
+      }
+      100% {
+        transform: scale(1.65);
+        opacity: 0;
+      }
+    }
+
+    .beacon-ring {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pulseBeacon 2.2s infinite;
+    }
+
+    /* Tlačový režim len pre doklad CMR / Dodací list */
+    @media print {
+      body {
+        background: #FFFFFF !important;
+        color: #0F172A !important;
+      }
+      #app-shell,
+      #toast-container,
+      #tracking-modal,
+      #new-shipment-modal,
+      #add-vehicle-modal,
+      #ai-dispatcher-modal,
+      #driver-terminal-modal,
+      #confirm-modal {
+        display: none !important;
+      }
+      #cmr-print-modal {
+        position: static !important;
+        inset: auto !important;
+        display: block !important;
+        background: #FFFFFF !important;
+        padding: 0 !important;
+        margin: 0 !important;
+      }
+      #cmr-print-card {
+        box-shadow: none !important;
+        border: 1px solid #CBD5E1 !important;
+        max-width: 100% !important;
+        width: 100% !important;
+        background: #FFFFFF !important;
+        color: #0F172A !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-[#0B0F17] text-slate-100 antialiased selection:bg-amber-500/30 selection:text-amber-200">
+  <!-- Bezpečnostný štít pri neočakávanej chybe na úrovni okna -->
+  <div id="global-error-banner" class="hidden fixed top-3 left-1/2 -translate-x-1/2 z-[100] max-w-2xl w-[94%] bg-rose-950/95 border border-rose-500/60 text-rose-100 px-4 py-3 rounded-xl shadow-2xl flex items-center justify-between gap-3">
+    <div class="flex items-center gap-2.5 text-sm">
+      <i data-lucide="alert-triangle" class="w-5 h-5 text-rose-400 shrink-0"></i>
+      <span id="global-error-text">Došlo k neočakávanej chybe rozhrania. Stav dát zostal zachovaný.</span>
+    </div>
+    <button type="button" onclick="document.getElementById('global-error-banner').classList.add('hidden')" class="text-xs px-2.5 py-1 rounded-lg bg-rose-900 hover:bg-rose-800 border border-rose-600/50">
+      Zavrieť
+    </button>
+  </div>
+
+  <!-- HLAVNÝ OBAL APLIKÁCIE -->
+  <div id="app-shell" class="min-h-screen flex flex-col">
+    <!-- HORNÝ RIADIACI PANEL (TOP COMMAND BAR) -->
+    <header class="sticky top-0 z-40 bg-[#0B0F17]/95 backdrop-blur-md border-b border-[#1E293B]">
+      <div class="max-w-[1440px] mx-auto px-3 sm:px-6 py-3 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+        <!-- Ľavá zóna: Značka + Hlavné záložky -->
+        <div class="flex flex-wrap items-center justify-between sm:justify-start gap-3 sm:gap-5">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-amber-600 text-slate-950 flex items-center justify-center shadow-lg shadow-amber-500/20 shrink-0">
+              <i data-lucide="truck" class="w-5 h-5 stroke-[2.4]"></i>
+            </div>
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="font-display font-bold tracking-tight text-base sm:text-lg text-white">
+                  TATRA CARGO <span class="text-amber-400">// OS</span>
+                </span>
+                <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono-tech bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                  v15.0
+                </span>
+              </div>
+              <div class="flex items-center gap-2 text-xs text-slate-400">
+                <span>Centrálny dispečing SR</span>
+                <span class="text-slate-600">•</span>
+                <span id="live-clock-sk" class="font-mono-tech text-amber-300/90">--:--:-- CET</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Hlavné navigačné záložky -->
+          <nav aria-label="Hlavná navigácia" class="flex flex-wrap items-center gap-1 bg-[#131A26] p-1 rounded-xl border border-[#1E293B]">
+            <button
+              type="button"
+              data-tab-btn="prehlad"
+              onclick="switchTab('prehlad')"
+              class="nav-tab-btn flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all cursor-pointer"
+            >
+              <i data-lucide="radar" class="w-4 h-4"></i>
+              <span>Prehľad</span>
+            </button>
+            <button
+              type="button"
+              data-tab-btn="kalkulacka"
+              onclick="switchTab('kalkulacka')"
+              class="nav-tab-btn flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all cursor-pointer"
+            >
+              <i data-lucide="calculator" class="w-4 h-4"></i>
+              <span>Kalkulačka &amp; Palety</span>
+            </button>
+            <button
+              type="button"
+              data-tab-btn="vozovy-park"
+              onclick="switchTab('vozovy-park')"
+              class="nav-tab-btn flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all cursor-pointer"
+            >
+              <i data-lucide="container" class="w-4 h-4"></i>
+              <span>Vozový park</span>
+            </button>
+            <button
+              type="button"
+              data-tab-btn="analytika"
+              onclick="switchTab('analytika')"
+              class="nav-tab-btn flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all cursor-pointer"
+            >
+              <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+              <span>Analytika</span>
+            </button>
+          </nav>
+        </div>
+
+        <!-- Pravá zóna: Denník dispečera, AI Dispečer, Terminál vodiča, Reset demo, + Nová zásielka -->
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- Zvonček: Denník dispečera -->
+          <div id="journal-wrapper" class="relative">
+            <button
+              type="button"
+              id="journal-bell-btn"
+              onclick="toggleJournalDropdown(event)"
+              title="Denník dispečera"
+              class="relative flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#131A26] hover:bg-[#192232] text-slate-200 border border-[#1E293B] text-xs font-medium transition cursor-pointer"
+            >
+              <i data-lucide="bell" class="w-4 h-4 text-amber-400"></i>
+              <span class="hidden md:inline">Denník</span>
+              <span
+                id="journal-unread-badge"
+                class="hidden min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-slate-950 font-mono-tech text-[11px] font-bold items-center justify-center"
+              >0</span>
+            </button>
+
+            <!-- Rozbaľovací panel denníka dispečera -->
+            <div
+              id="journal-dropdown"
+              class="hidden absolute right-0 mt-2 w-80 sm:w-96 max-h-[430px] flex flex-col rounded-2xl bg-[#131A26] border border-slate-700/80 shadow-2xl z-50 overflow-hidden"
+            >
+              <div class="px-4 py-3 bg-[#192232] border-b border-[#1E293B] flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <i data-lucide="scroll-text" class="w-4 h-4 text-amber-400"></i>
+                  <span class="font-display font-semibold text-sm text-white">Denník dispečera</span>
+                </div>
+                <div class="flex items-center gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onclick="markAllJournalRead()"
+                    class="text-amber-300 hover:text-amber-200 font-medium cursor-pointer"
+                  >
+                    Označiť prečítané
+                  </button>
+                  <span class="text-slate-600">|</span>
+                  <button
+                    type="button"
+                    onclick="clearJournal()"
+                    class="text-slate-400 hover:text-rose-300 cursor-pointer"
+                  >
+                    Vymazať
+                  </button>
+                </div>
+              </div>
+              <div id="journal-list" class="overflow-y-auto divide-y divide-[#1E293B]/80 p-1.5 space-y-1">
+                <!-- Naplní renderJournal() -->
+              </div>
+            </div>
+          </div>
+
+          <!-- Tlačidlo AI Dispečer -->
+          <button
+            type="button"
+            onclick="openAiDispatcherModal()"
+            class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-medium transition cursor-pointer"
+          >
+            <i data-lucide="cpu" class="w-4 h-4 text-emerald-400"></i>
+            <span>AI Dispečer</span>
+          </button>
+
+          <!-- Tlačidlo Terminál vodiča -->
+          <button
+            type="button"
+            onclick="openDriverTerminalModal()"
+            class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 text-xs font-medium transition cursor-pointer"
+          >
+            <i data-lucide="tablet-smartphone" class="w-4 h-4 text-sky-400"></i>
+            <span>Terminál vodiča</span>
+          </button>
+
+          <!-- Reset demo -->
+          <button
+            type="button"
+            onclick="requestResetDemo()"
+            title="Obnoviť pôvodné ukážkové dáta"
+            class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#131A26] hover:bg-rose-950/50 text-slate-300 hover:text-rose-200 border border-[#1E293B] hover:border-rose-500/40 text-xs font-medium transition cursor-pointer"
+          >
+            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">Reset demo</span>
+          </button>
+
+          <!-- Hlavná akcia: + Nová zásielka -->
+          <button
+            type="button"
+            onclick="openNewShipmentModal()"
+            class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs sm:text-sm shadow-lg shadow-amber-500/20 transition cursor-pointer"
+          >
+            <i data-lucide="plus" class="w-4 h-4 stroke-[2.5]"></i>
+            <span>Nová zásielka</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- HLAVNÝ OBSAH PODĽA AKTÍVNEJ ZÁLOŽKY -->
+    <main class="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-5 space-y-5">
+      <!-- ==================== ZÁLOŽKA 1: PREHĽAD ==================== -->
+      <section id="tab-prehlad" class="tab-section space-y-5">
+        <!-- 4 KPI ŠTATISTICKÉ KARTY -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div class="bg-[#131A26] border border-[#1E293B] rounded-2xl p-4 flex items-center justify-between">
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-400 font-medium">Aktívne zásielky</p>
+              <p id="kpi-active-count" class="text-2xl sm:text-3xl font-bold font-mono-tech text-amber-400 mt-1">0</p>
+              <p id="kpi-active-sub" class="text-xs text-slate-400 mt-1">V priebežnej preprave SR</p>
+            </div>
+            <div class="w-11 h-11 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center">
+              <i data-lucide="navigation" class="w-5 h-5"></i>
+            </div>
+          </div>
+
+          <div class="bg-[#131A26] border border-[#1E293B] rounded-2xl p-4 flex items-center justify-between">
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-400 font-medium">Doručené zásielky</p>
+              <p id="kpi-delivered-count" class="text-2xl sm:text-3xl font-bold font-mono-tech text-emerald-400 mt-1">0</p>
+              <p id="kpi-delivered-sub" class="text-xs text-slate-400 mt-1">Potvrdené jazdy</p>
+            </div>
+            <div class="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center">
+              <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+            </div>
+          </div>
+
+          <div class="bg-[#131A26] border border-[#1E293B] rounded-2xl p-4 flex items-center justify-between">
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-400 font-medium">Čakajúce na odoslanie</p>
+              <p id="kpi-waiting-count" class="text-2xl sm:text-3xl font-bold font-mono-tech text-sky-400 mt-1">0</p>
+              <p id="kpi-waiting-sub" class="text-xs text-slate-400 mt-1">Pripravené na priradenie</p>
+            </div>
+            <div class="w-11 h-11 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-400 flex items-center justify-center">
+              <i data-lucide="clock" class="w-5 h-5"></i>
+            </div>
+          </div>
+
+          <div class="bg-[#131A26] border border-[#1E293B] rounded-2xl p-4 flex items-center justify-between">
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-400 font-medium">Celkový obrat</p>
+              <p id="kpi-total-revenue" class="text-2xl sm:text-3xl font-bold font-mono-tech text-white mt-1">0,00 €</p>
+              <p id="kpi-total-weight" class="text-xs text-slate-400 mt-1">Celková hmotnosť: 0 kg</p>
+            </div>
+            <div class="w-11 h-11 rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 flex items-center justify-center">
+              <i data-lucide="euro" class="w-5 h-5"></i>
+            </div>
+          </div>
+        </div>
+
+        <!-- INTERAKTÍVNA MAPA SLOVENSKA + GPS SIMULÁCIA + INŠPEKTOR -->
+        <div class="bg-[#131A26] border border-[#1E293B] rounded-2xl overflow-hidden">
+          <div class="px-4 sm:px-5 py-3.5 bg-[#192232]/70 border-b border-[#1E293B] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+            <div>
+              <div class="flex items-center gap-2">
+                <i data-lucide="map-pin" class="w-4 h-4 text-amber-400"></i>
+                <h2 class="font-display font-semibold text-base sm:text-lg text-white">
+                  Živá mapa SR &amp; GPS Radar
+                </h2>
+                <span id="gps-sim-status-pill" class="px-2 py-0.5 rounded-full text-[11px] font-mono-tech bg-slate-800 text-slate-300 border border-slate-700">
+                  GPS PAUZA
+                </span>
+              </div>
+              <p class="text-xs text-slate-400 mt-0.5">
+                Kliknite na uzlové mesto alebo aktívne vozidlo na koridore pre zobrazenie detailov a filtrovanie.
+              </p>
+            </div>
+
+            <!-- Ovládanie živej GPS simulácie -->
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                id="toggle-gps-btn"
+                onclick="toggleGpsSimulation()"
+                class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition cursor-pointer"
+              >
+                <i id="toggle-gps-icon" data-lucide="play" class="w-3.5 h-3.5 fill-current"></i>
+                <span id="toggle-gps-label">Živá GPS simulácia</span>
+              </button>
+
+              <!-- Výber rýchlosti 1x / 2x / 5x -->
+              <div class="flex items-center bg-[#0B0F17] p-1 rounded-xl border border-[#1E293B] text-xs font-mono-tech">
+                <button type="button" data-speed="1" onclick="setGpsSpeed(1)" class="gps-speed-btn px-2 py-1 rounded-lg cursor-pointer">1x</button>
+                <button type="button" data-speed="2" onclick="setGpsSpeed(2)" class="gps-speed-btn px-2 py-1 rounded-lg cursor-pointer">2x</button>
+                <button type="button" data-speed="5" onclick="setGpsSpeed(5)" class="gps-speed-btn px-2 py-1 rounded-lg cursor-pointer">5x</button>
+              </div>
+
+              <button
+                type="button"
+                onclick="dispatchWaitingShipments()"
+                class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/35 text-xs font-medium transition cursor-pointer"
+              >
+                <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                <span>Spustiť čakajúce</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12">
+            <!-- SVG Mapa Slovenska (8 stĺpcov) -->
+            <div class="lg:col-span-8 p-3 sm:p-4 bg-[#0B0F17]/60 border-b lg:border-b-0 lg:border-r border-[#1E293B]">
+              <svg
+                id="slovakia-map-svg"
+                viewBox="0 0 860 440"
+                class="w-full h-auto max-h-[430px] rounded-xl bg-[#0D131F] border border-[#1E293B]/90 select-none"
+                role="img"
+                aria-label="Interaktívna mapa Slovenska s trasami a vozidlami"
+              >
+                <defs>
+                  <pattern id="radarGrid" width="40" height="40" patternUnits="userSpaceOnUse">
+                    <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#162032" stroke-width="1" />
+                  </pattern>
+                  <linearGradient id="mapBgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#0E1524" />
+                    <stop offset="100%" stop-color="#090D16" />
+                  </linearGradient>
+                </defs>
+
+                <!-- Pozadie a mriežka radaru -->
+                <rect x="0" y="0" width="860" height="440" fill="url(#mapBgGrad)" />
+                <rect x="0" y="0" width="860" height="440" fill="url(#radarGrid)" opacity="0.65" />
+
+                <!-- Štylizovaný obrys územia Slovenska -->
+                <path
+                  d="M 38 286 L 78 242 L 138 206 L 198 168 L 268 134 L 352 108 L 444 88 L 538 78 L 634 86 L 726 112 L 802 154 L 826 208 L 814 268 L 762 316 L 686 336 L 604 328 L 522 344 L 434 366 L 342 362 L 254 344 L 166 346 L 86 336 Z"
+                  fill="#131D30"
+                  stroke="#293A56"
+                  stroke-width="2"
+                  stroke-linejoin="round"
+                />
+
+                <!-- Koridory (renderované dynamicky z dát trás a zásielok) -->
+                <g id="map-corridors-layer"></g>
+
+                <!-- Uzlové mestá SR (renderované dynamicky) -->
+                <g id="map-hubs-layer"></g>
+
+                <!-- Aktívne nákladné vozidlá na trase (renderované dynamicky) -->
+                <g id="map-trucks-layer"></g>
+              </svg>
+            </div>
+
+            <!-- Informačný panel vybraného mesta alebo vozidla (4 stĺpce) -->
+            <div id="map-inspector-panel" class="lg:col-span-4 p-4 sm:p-5 flex flex-col justify-between bg-[#131A26]">
+              <!-- Naplní renderMapInspector() -->
+            </div>
+          </div>
+        </div>
+
+        <!-- TABUĽKA ZÁSIELOK + VYHĽADÁVANIE + FILTRE -->
+        <div class="bg-[#131A26] border border-[#1E293B] rounded-2xl overflow-hidden">
+          <div class="p-4 sm:p-5 border-b border-[#1E293B] space-y-3.5">
+            <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+              <div>
+                <h2 class="font-display font-semibold text-base sm:text-lg text-white">Prehľad prepráv a zásielok</h2>
+                <p id="active-city-filter-banner" class="text-xs text-slate-400 mt-0.5">
+                  Správa aktívnych, čakajúcich a doručených zásielok v sieti SR
+                </p>
+              </div>
+
+              <!-- Vyhľadávanie + filter vodiča -->
+              <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <div class="relative flex-1 sm:w-64">
+                  <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                  <input
+                    type="text"
+                    id="shipment-search-input"
+                    oninput="handleSearchInput(this.value)"
+                    placeholder="Hľadať ID, náklad, mesto, vodiča..."
+                    class="w-full pl-9 pr-8 py-2 rounded-xl bg-[#0B0F17] border border-[#1E293B] focus:border-amber-500 focus:outline-none text-xs sm:text-sm text-white placeholder:text-slate-500"
+                  />
+                  <button
+                    type="button"
+                    id="clear-search-btn"
+                    onclick="clearSearchInput()"
+                    title="Vymazať hľadanie"
+                    class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+
+                <select
+                  id="driver-filter-select"
+                  onchange="handleDriverFilterChange(this.value)"
+                  class="px-3 py-2 rounded-xl bg-[#0B0F17] border border-[#1E293B] focus:border-amber-500 focus:outline-none text-xs sm:text-sm text-slate-200 cursor-pointer"
+                >
+                  <option value="ALL">Všetci vodiči</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Filtračné tlačidlá podľa stavu -->
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div id="status-filter-pills" class="flex flex-wrap items-center gap-1.5">
+                <!-- Naplní renderStatusFilterPills() -->
+              </div>
+              <button
+                type="button"
+                id="reset-table-filters-btn"
+                onclick="resetAllTableFilters()"
+                class="hidden text-xs text-amber-300 hover:text-amber-200 flex items-center gap-1 cursor-pointer"
+              >
+                <i data-lucide="filter-x" class="w-3.5 h-3.5"></i>
+                <span>Zrušiť všetky filtre</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-[#192232] text-slate-400 text-[11px] uppercase tracking-wider border-b border-[#1E293B]">
+                  <th class="py-3 px-4 font-semibold">ID zásielky</th>
+                  <th class="py-3 px-4 font-semibold">Trasa SR</th>
+                  <th class="py-3 px-4 font-semibold">Náklad &amp; Hmotnosť</th>
+                  <th class="py-3 px-4 font-semibold">Vozidlo &amp; Vodič</th>
+                  <th class="py-3 px-4 font-semibold">Postup</th>
+                  <th class="py-3 px-4 font-semibold">Stav</th>
+                  <th class="py-3 px-4 font-semibold text-right">Cena</th>
+                  <th class="py-3 px-4 font-semibold text-right">Akcie</th>
+                </tr>
+              </thead>
+              <tbody id="shipments-table-body" class="divide-y divide-[#1E293B] text-sm">
+                <!-- Naplní renderShipmentsTable() -->
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Prázdny stav tabuľky -->
+          <div id="shipments-empty-state" class="hidden py-12 px-4 text-center">
+            <div class="w-12 h-12 rounded-2xl bg-slate-800/80 text-slate-400 flex items-center justify-center mx-auto mb-3">
+              <i data-lucide="package-search" class="w-6 h-6"></i>
+            </div>
+            <p class="font-display font-semibold text-slate-200">Žiadna zásielka nezodpovedá zadaným kritériám</p>
+            <p class="text-xs text-slate-400 mt-1">Skúste upraviť hľadaný výraz alebo prepnúť filter stavu či vodiča.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ZÁLOŽKA 2: KALKULAČKA & PALETY ==================== -->
+      <section id="tab-kalkulacka" class="tab-section hidden space-y-5">
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+          <!-- Ľavý stĺpec: Výpočet trasy, E-mýto SR a vytvorenie zásielky (7 stĺpcov) -->
+          <div class="xl:col-span-7 bg-[#131A26] border border-[#1E293B] rounded-2xl p-4 sm:p-6 space-y-5">
+            <div class="flex items-center justify-between border-b border-[#1E293B] pb-3.5">
+              <div>
+                <h2 class="font-display font-semibold text-lg text-white flex items-center gap-2">
+                  <i data-lucide="calculator" class="w-5 h-5 text-amber-400"></i>
+                  <span>Kalkulačka prepravy &amp; E-mýto SR</span>
+                </h2>
+                <p class="text-xs text-slate-400 mt-0.5">
+                  Výpočet vzdialenosti, času jazdy, cestného mýta na diaľniciach D1/R1 a ceny s 20 % DPH
+                </p>
+              </div>
+            </div>
+
+            <!-- Trasa SR -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label for="calc-origin" class="block text-xs font-medium text-slate-300 mb-1.5">Mesto odoslania</label>
+                <select
+                  id="calc-origin"
+                  onchange="recalculateTransport()"
+                  class="w-full px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-[#1E293B] focus:border-amber-500 focus:outline-none text-sm text-white"
+                ></select>
+              </div>
+              <div>
+                <label for="calc-destination" class="block text-xs font-medium text-slate-300 mb-1.5">Mesto určenia</label>
+                <select
+                  id="calc-destination"
+                  onchange="recalculateTransport()"
+                  class="w-full px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-[#1E293B] focus:border-amber-500 focus:outline-none text-sm text-white"
+                ></select>
+              </div>
+            </div>
+
+            <!-- Typ vozidla + Hmotnosť -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label for="calc-vehicle-type" class="block text-xs font-medium text-slate-300 mb-1.5">Typ vozidla</label>
+                <select
+                  id="calc-vehicle-type"
+                  onchange="syncVehicleAndAxles()"
+                  class="w-full px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-[#1E293B] focus:border-amber-500 focus:outline-none text-sm text-white"
+                >
+                  <option value="Dodávka do 3,5t">Dodávka do 3,5t (max. 1 200 kg)</option>
+                  <option value="Nákladné auto Solo do 12t">Nákladné auto Solo do 12t (max. 6 500 kg)</option>
+                  <option value="Kamión TIR 24t">Kamión TIR 24t (max. 24 000 kg)</option>
+                </select>
+              </div>
+
+              <div>
+                <label for="calc-weight" class="block text-xs font-medium text-slate-300 mb-1.5">Hmotnosť nákladu (kg)</label>
+                <input
+                  type="number"
+                  id="calc-weight"
+                  min="50"
+                  max="25000"
+                  step="50"
+                  value="4200"
+                  oninput="recalculateTransport()"
+                  class="w-full px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-[#1E293B] focus:border-amber-500 focus:outline-none text-sm font-mono-tech text-white"
+                />
+              </div>
+            </div>
+
+            <!-- Slovenský elektronický mýtny systém (E-mýto SR) -->
+            <div class="p-4 rounded-xl bg-[#0B0F17] border border-[#1E293B] space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                  <i data-lucide="highway" class="w-4 h-4"></i>
+                  <span>E-mýto SR (diaľnice a rýchlostné cesty D1/R1)</span>
+                </span>
+                <span id="toll-mode-badge" class="text-[11px] font-mono-tech px-2 py-0.5 rounded-md bg-slate-800 text-slate-300">
+                  Mýtny režim
+                </span>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="calc-emission" class="block text-xs text-slate-400 mb-1">Emisná trieda</label>
+                  <select
+                    id="calc-emission"
+                    onchange="recalculateTransport()"
+                    class="w-full px-3 py-2 rounded-xl bg-[#131A26] border border-[#1E293B] focus:border-amber-500 focus:outline-none text-xs sm:text-sm text-white"
+                  >
+                    <option value="EURO 6">EURO 6 (štandard)</option>
+                    <option value="EURO 5 / EEV">EURO 5 / EEV (+18 %)</option>
+                    <option value="Elektrický / CNG">Elektrický / CNG (-45 %)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label for="calc-axles" class="block text-xs text-slate-400 mb-1">Počet náprav</label>
+                  <select
+                    id="calc-axles"
+                    onchange="recalculateTransport()"
+                    class="w-full px-3 py-2 rounded-xl bg-[#131A26] border border-[#1E293B] focus:border-amber-500 focus:outline-none text-xs sm:text-sm text-white"
+                  >
+                    <option value="2">2 nápravy</option>
+                    <option value="3">3 nápravy</option>
+                    <option value="4+">4+ náprav (TIR)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Upozornenie na nosnosť alebo mestský rozvoz -->
+            <div id="calc-warning-box" class="hidden p-3 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-200 text-xs flex items-start gap-2">
+              <i data-lucide="alert-circle" class="w-4 h-4 text-amber-400 shrink-0 mt-0.5"></i>
+              <span id="calc-warning-text"></span>
+            </div>
+
+            <!-- Súhrn výpočtu -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div class="p-3 rounded-xl bg-[#0B0F17] border border-[#1E293B]">
+                <p class="text-[11px] text-slate-400">Vzdialenosť</p>
+                <p id="calc-res-distance" class="text-lg font-bold font-mono-tech text-white mt-0.5">0 km</p>
+              </div>
+              <div class="p-3 rounded-xl bg-[#0B0F17] border border-[#1E293B]">
+                <p class="text-[11px] text-slate-400">Čas jazdy</p>
+                <p id="calc-res-time" class="text-lg font-bold font-mono-tech text-sky-300 mt-0.5">0h 00m</p>
+              </div>
+              <div class="p-3 rounded-xl bg-[#0B0F17] border border-[#1E293B]">
+                <p class="text-[11px] text-slate-400">E-mýto SR</p>
+                <p id="calc-res-toll" class="text-lg font-bold font-mono-tech text-amber-300 mt-0.5">0,00 €</p>
+              </div>
+              <div class="p-3 rounded-xl bg-[#0B0F17] border border-emerald-500/30">
+                <p class="text-[11px] text-emerald-300/80">Celkom s DPH (20 %)</p>
+                <p id="calc-res-total" class="text-lg font-bold font-mono-tech text-emerald-400 mt-0.5">0,00 €</p>
+              </div>
+            </div>
+
+            <div class="pt-1 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
+              <span id="calc-price-breakdown">Základná sadzba bez DPH: 0,00 €</span>
+              <button
+                type="button"
+                onclick="createShipmentFromCalculator()"
+                class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs sm:text-sm shadow-lg shadow-amber-500/20 transition cursor-pointer"
+              >
+                <i data-lucide="package-plus" class="w-4 h-4"></i>
+                <span>Vytvoriť zásielku z výpočtu</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Pravý stĺpec: 2D Plánovač europaliet EUR 120×80 cm (5 stĺpcov) -->
+          <div class="xl:col-span-5 bg-[#131A26] border border-[#1E293B] rounded-2xl p-4 sm:p-6 space-y-4">
+            <div class="border-b border-[#1E293B] pb-3.5">
+              <h2 class="font-display font-semibold text-lg text-white flex items-center gap-2">
+                <i data-lucide="layout-grid" class="w-5 h-5 text-emerald-400"></i>
+                <span>Plánovač europaliet (EUR 120×80 cm)</span>
+              </h2>
+              <p class="text-xs text-slate-400 mt-0.5">
+                Rozsah 1 až 33 paliet • automatické odporúčanie vozidla a ložné metre (LDM)
+              </p>
+            </div>
+
+            <!-- Rýchle predvoľby + +/- + posuvník -->
+            <div class="space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-xs text-slate-300 font-medium">Počet paliet:</span>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" onclick="setPalletPreset(4)" class="px-2 py-1 rounded-lg bg-[#0B0F17] hover:bg-slate-800 border border-[#1E293B] text-[11px] font-mono-tech text-slate-300 cursor-pointer">4 EUR</button>
+                  <button type="button" onclick="setPalletPreset(10)" class="px-2 py-1 rounded-lg bg-[#0B0F17] hover:bg-slate-800 border border-[#1E293B] text-[11px] font-mono-tech text-slate-300 cursor-pointer">10 EUR</button>
+                  <button type="button" onclick="setPalletPreset(18)" class="px-2 py-1 rounded-lg bg-[#0B0F17] hover:bg-slate-800 border border-[#1E293B] text-[11px] font-mono-tech text-slate-300 cursor-pointer">18 EUR</button>
+                  <button type="button" onclick="setPalletPreset(33)" class="px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-[11px] font-mono-tech text-amber-300 cursor-pointer">33 EUR</button>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onclick="adjustPalletCount(-1)"
+                  class="w-9 h-9 rounded-xl bg-[#0B0F17] hover:bg-slate-800 border border-[#1E293B] flex items-center justify-center text-white cursor-pointer"
+                >
+                  <i data-lucide="minus" class="w-4 h-4"></i>
+                </button>
+                <input
+                  type="range"
+                  id="pallet-range-input"
+                  min="1"
+                  max="33"
+                  value="8"
+                  oninput="handlePalletCountChange(this.value)"
+                  class="flex-1 accent-amber-500 cursor-pointer"
+                />
+                <button
+                  type="button"
+                  onclick="adjustPalletCount(1)"
+                  class="w-9 h-9 rounded-xl bg-[#0B0F17] hover:bg-slate-800 border border-[#1E293B] flex items-center justify-center text-white cursor-pointer"
+                >
+                  <i data-lucide="plus" class="w-4 h-4"></i>
+                </button>
+                <input
+                  type="number"
+                  id="pallet-number-input"
+                  min="1"
+                  max="33"
+                  value="8"
+                  oninput="handlePalletCountChange(this.value)"
+                  class="w-16 px-2 py-1.5 rounded-xl bg-[#0B0F17] border border-[#1E293B] text-center font-mono-tech text-sm text-amber-300"
+                />
+              </div>
+            </div>
+
+            <!-- Metriky ložnej plochy -->
+            <div class="grid grid-cols-3 gap-2.5 text-center">
+              <div class="p-2.5 rounded-xl bg-[#0B0F17] border border-[#1E293B]">
+                <p class="text-[10px] uppercase text-slate-400">Obsadenie</p>
+                <p id="pallet-occupancy-pct" class="text-base font-bold font-mono-tech text-amber-400 mt-0.5">0 %</p>
+              </div>
+              <div class="p-2.5 rounded-xl bg-[#0B0F17] border border-[#1E293B]">
+                <p class="text-[10px] uppercase text-slate-400">Ložné metre</p>
+                <p id="pallet-ldm-value" class="text-base font-bold font-mono-tech text-emerald-400 mt-0.5">0,0 LDM</p>
+              </div>
+              <div class="p-2.5 rounded-xl bg-[#0B0F17] border border-[#1E293B]">
+                <p class="text-[10px] uppercase text-slate-400">Vhodné auto</p>
+                <p id="pallet-recommended-vehicle" class="text-xs font-semibold text-sky-300 mt-1 truncate">Kamión TIR 24t</p>
+              </div>
+            </div>
+
+            <!-- Vizuálna 2D schéma ložnej plochy návesu (33 pozícií: 2 rady po 16-17 miest) -->
+            <div class="p-3.5 rounded-2xl bg-[#0B0F17] border border-[#1E293B]">
+              <div class="flex items-center justify-between text-[11px] text-slate-400 mb-2 font-mono-tech">
+                <span>KABÍNA ◄</span>
+                <span id="pallet-grid-caption">8 / 33 EUR paliet</span>
+                <span>ZADNÉ DVERE ►</span>
+              </div>
+              <div id="pallet-blueprint-grid" class="grid grid-cols-6 sm:grid-cols-11 gap-1.5">
+                <!-- Naplní renderPalletBlueprint() -->
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ZÁLOŽKA 3: VOZOVÝ PARK ==================== -->
+      <section id="tab-vozovy-park" class="tab-section hidden space-y-5">
+        <div class="bg-[#131A26] border border-[#1E293B] rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div>
+            <h2 class="font-display font-semibold text-lg text-white flex items-center gap-2">
+              <i data-lucide="container" class="w-5 h-5 text-amber-400"></i>
+              <span>Vozový park &amp; Digitálny tachograf AETR</span>
+            </h2>
+            <p class="text-xs text-slate-400 mt-0.5">
+              Prehľad vozidiel, priradených zásielok, pravidiel nepretržitej jazdy (max. 04h 30m) a 45-minútových prestávok
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <div id="fleet-filter-pills" class="flex flex-wrap items-center gap-1.5">
+              <!-- Naplní renderFleetFilterPills() -->
+            </div>
+            <button
+              type="button"
+              onclick="openAddVehicleModal()"
+              class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs sm:text-sm transition cursor-pointer"
+            >
+              <i data-lucide="plus" class="w-4 h-4 stroke-[2.5]"></i>
+              <span>Pridať vozidlo</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Mriežka kariet vozidiel -->
+        <div id="fleet-cards-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          <!-- Naplní renderFleetSection() -->
+        </div>
+      </section>
+
+      <!-- ==================== ZÁLOŽKA 4: ANALYTIKA ==================== -->
+      <section id="tab-analytika" class="tab-section hidden space-y-5">
+        <div class="bg-[#131A26] border border-[#1E293B] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h2 class="font-display font-semibold text-lg text-white flex items-center gap-2">
+              <i data-lucide="bar-chart-3" class="w-5 h-5 text-emerald-400"></i>
+              <span>Analytika výkonnosti prepráv</span>
+            </h2>
+            <p class="text-xs text-slate-400 mt-0.5">
+              Dynamické ukazovatele z aktuálneho zoznamu zásielok vrátane OTIF % a exportu do CSV
+            </p>
+          </div>
+          <button
+            type="button"
+            onclick="exportShipmentsCsv()"
+            class="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 text-xs sm:text-sm font-medium transition cursor-pointer"
+          >
+            <i data-lucide="download" class="w-4 h-4"></i>
+            <span>Exportovať CSV</span>
+          </button>
+        </div>
+
+        <!-- 4 Analytické metriky -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div class="bg-[#131A26] border border-[#1E293B] rounded-2xl p-4">
+            <p class="text-xs text-slate-400">Celkový obrat</p>
+            <p id="ana-total-revenue" class="text-2xl font-bold font-mono-tech text-white mt-1">0,00 €</p>
+          </div>
+          <div class="bg-[#131A26] border border-[#1E293B] rounded-2xl p-4">
+            <p class="text-xs text-slate-400">Priemerná objednávka</p>
+            <p id="ana-avg-order" class="text-2xl font-bold font-mono-tech text-amber-400 mt-1">0,00 €</p>
+          </div>
+          <div class="bg-[#131A26] border border-[#1E293B] rounded-2xl p-4">
+            <p class="text-xs text-slate-400">Ukazovateľ včasnosti (OTIF %)</p>
+            <p id="ana-otif-pct" class="text-2xl font-bold font-mono-tech text-emerald-400 mt-1">0 %</p>
+          </div>
+          <div class="bg-[#131A26] border border-[#1E293B] rounded-2xl p-4">
+            <p class="text-xs text-slate-400">Prepravený objem</p>
+            <p id="ana-total-tons" class="text-2xl font-bold font-mono-tech text-sky-300 mt-1">0,0 t</p>
+          </div>
+        </div>
+
+        <!-- Grafy a rebríčky -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div class="bg-[#131A26] border border-[#1E293B] rounded-2xl p-5 space-y-3">
+            <h3 class="font-display font-semibold text-base text-white">Rozdelenie podľa stavov</h3>
+            <div id="ana-status-bars" class="space-y-3 pt-1"></div>
+          </div>
+
+          <div class="bg-[#131A26] border border-[#1E293B] rounded-2xl p-5 space-y-3">
+            <h3 class="font-display font-semibold text-base text-white">Najvyťaženejšie mestá SR</h3>
+            <div id="ana-top-hubs" class="space-y-2.5 pt-1"></div>
+          </div>
+
+          <div class="bg-[#131A26] border border-[#1E293B] rounded-2xl p-5 space-y-3">
+            <h3 class="font-display font-semibold text-base text-white">Výkonnosť podľa typu vozidla</h3>
+            <div id="ana-vehicle-breakdown" class="space-y-2.5 pt-1"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== MODÁL 1: NOVÁ ZÁSIELKA ==================== -->
+  <div id="new-shipment-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-[#131A26] border border-slate-700 rounded-2xl max-w-xl w-full p-5 sm:p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-[#1E293B] pb-3">
+        <h3 class="font-display font-semibold text-lg text-white flex items-center gap-2">
+          <i data-lucide="package-plus" class="w-5 h-5 text-amber-400"></i>
+          <span>Nová prepravná zásielka</span>
+        </h3>
+        <button type="button" onclick="closeModal('new-shipment-modal')" class="text-slate-400 hover:text-white cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="new-shipment-form" onsubmit="handleCreateShipmentSubmit(event)" class="space-y-3.5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="ns-origin" class="block text-xs text-slate-300 mb-1">Mesto odoslania</label>
+            <select id="ns-origin" class="w-full px-3 py-2 rounded-xl bg-[#0B0F17] border border-[#1E293B] text-sm text-white"></select>
+          </div>
+          <div>
+            <label for="ns-destination" class="block text-xs text-slate-300 mb-1">Mesto určenia</label>
+            <select id="ns-destination" class="w-full px-3 py-2 rounded-xl bg-[#0B0F17] border border-[#1E293B] text-sm text-white"></select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="ns-sender" class="block text-xs text-slate-300 mb-1">Odosielateľ</label>
+            <input type="text" id="ns-sender" placeholder="napr. Tatravagónka Poprad" class="w-full px-3 py-2 rounded-xl bg-[#0B0F17] border border-[#1E293B] text-sm text-white" />
+          </div>
+          <div>
+            <label for="ns-recipient" class="block text-xs text-slate-300 mb-1">Príjemca</label>
+            <input type="text" id="ns-recipient" placeholder="napr. VW Slovakia Bratislava" class="w-full px-3 py-2 rounded-xl bg-[#0B0F17] border border-[#1E293B] text-sm text-white" />
+          </div>
+        </div>
+
+        <div>
+          <label for="ns-cargo" class="block text-xs text-slate-300 mb-1">Popis nákladu</label>
+          <input type="text" id="ns-cargo" placeholder="napr. Oceľové komponenty a palety" class="w-full px-3 py-2 rounded-xl bg-[#0B0F17] border border-[#1E293B] text-sm text-white" />
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label for="ns-weight" class="block text-xs text-slate-300 mb-1">Hmotnosť (kg)</label>
+            <input type="number" id="ns-weight" min="50" value="3500" class="w-full px-3 py-2 rounded-xl bg-[#0B0F17] border border-[#1E293B] text-sm font-mono-tech text-white" />
+          </div>
+          <div>
+            <label for="ns-price" class="block text-xs text-slate-300 mb-1">Cena (€)</label>
+            <input type="number" id="ns-price" min="20" step="1" placeholder="auto" class="w-full px-3 py-2 rounded-xl bg-[#0B0F17] border border-[#1E293B] text-sm font-mono-tech text-white" />
+          </div>
+          <div>
+            <label for="ns-pallets" class="block text-xs text-slate-300 mb-1">EUR palety</label>
+            <input type="number" id="ns-pallets" min="0" max="33" value="6" class="w-full px-3 py-2 rounded-xl bg-[#0B0F17] border border-[#1E293B] text-sm font-mono-tech text-white" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="ns-vehicle" class="block text-xs text-slate-300 mb-1">Vozidlo &amp; vodič</label>
+            <select id="ns-vehicle" class="w-full px-3 py-2 rounded-xl bg-[#0B0F17] border border-[#1E293B] text-sm text-white"></select>
+          </div>
+          <div>
+            <label for="ns-eta" class="block text-xs text-slate-300 mb-1">Odhadované doručenie (ETA)</label>
+            <input type="text" id="ns-eta" value="Dnes, 19:30" class="w-full px-3 py-2 rounded-xl bg-[#0B0F17] border border-[#1E293B] text-sm text-white" />
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-[#1E293B]">
+          <button type="button" onclick="closeModal('new-shipment-modal')" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs sm:text-sm text-slate-200 cursor-pointer">
+            Zrušiť
+          </button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs sm:text-sm cursor-pointer">
+            Uložiť zásielku
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODÁL 2: SLEDOVANIE ZÁSIELKY & ÚPRAVA ==================== -->
+  <div id="tracking-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div id="tracking-modal-content" class="bg-[#131A26] border border-slate-700 rounded-2xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+      <!-- Naplní renderTrackingModal() -->
+    </div>
+  </div>
+
+  <!-- ==================== MODÁL 3: DOKLAD CMR / DODACÍ LIST ==================== -->
+  <div id="cmr-print-modal" class="hidden fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div id="cmr-print-card" class="bg-white text-slate-900 rounded-2xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto">
+      <!-- Naplní renderCmrDocument() -->
+    </div>
+  </div>
+
+  <!-- ==================== MODÁL 4: PRIDAŤ VOZIDLO ==================== -->
+  <div id="add-vehicle-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-[#131A26] border border-slate-700 rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-[#1E293B] pb-3">
+        <h3 class="font-display font-semibold text-lg text-white flex items-center gap-2">
+          <i data-lucide="truck" class="w-5 h-5 text-amber-400"></i>
+          <span>Registrácia vozidla do vozového parku</span>
+        </h3>
+        <button type="button" onclick="closeModal('add-vehicle-modal')" class="text-slate-400 hover:text-white cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="add-vehicle-form" onsubmit="handleAddVehicleSubmit(event)" class="space-y-3.5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="av-plate" class="block text-xs text-slate-300 mb-1">Evidenčné číslo (ŠPZ)</label>
+            <input type="text" id="av-plate" required placeholder="napr. KE-812TC" class="w-full px-3 py-2 rounded-xl bg-[#0B0F17] border border-[#1E293B] text-sm font-mono-tech uppercase text-white" />
+          </div>
+          <div>
+            <label for="av-type" class="block text-xs text-slate-300 mb-1">Kategória vozidla</label>
+            <select id="av-type" class="w-full px-3 py-2 rounded-xl bg-[#0B0F17] border border-[#1E293B] text-sm text-white">
+              <option value="Kamión TIR 24t">Kamión TIR 24t</option>
+              <option value="Nákladné auto Solo do 12t">Nákladné auto Solo do 12t</option>
+              <option value="Dodávka do 3,5t">Dodávka do 3,5t</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="av-model" class="block text-xs text-slate-300 mb-1">Model vozidla</label>
+            <input type="text" id="av-model" required placeholder="napr. Tatra Phoenix 8x8 / MAN TGX" class="w-full px-3 py-2 rounded-xl bg-[#0B0F17] border border-[#1E293B] text-sm text-white" />
+          </div>
+          <div>
+            <label for="av-driver" class="block text-xs text-slate-300 mb-1">Meno vodiča</label>
+            <input type="text" id="av-driver" required placeholder="napr. Marek Kováč" class="w-full px-3 py-2 rounded-xl bg-[#0B0F17] border border-[#1E293B] text-sm text-white" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="av-payload" class="block text-xs text-slate-300 mb-1">Max. nosnosť (kg)</label>
+            <input type="number" id="av-payload" min="500" max="26000" step="100" value="24000" class="w-full px-3 py-2 rounded-xl bg-[#0B0F17] border border-[#1E293B] text-sm font-mono-tech text-white" />
+          </div>
+          <div>
+            <label for="av-hub" class="block text-xs text-slate-300 mb-1">Domovské mesto / Depo</label>
+            <select id="av-hub" class="w-full px-3 py-2 rounded-xl bg-[#0B0F17] border border-[#1E293B] text-sm text-white"></select>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-[#1E293B]">
+          <button type="button" onclick="closeModal('add-vehicle-modal')" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs sm:text-sm text-slate-200 cursor-pointer">
+            Zrušiť
+          </button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs sm:text-sm cursor-pointer">
+            Uložiť vozidlo
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODÁL 5: AI DISPEČER ==================== -->
+  <div id="ai-dispatcher-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div id="ai-dispatcher-content" class="bg-[#131A26] border border-emerald-500/35 rounded-2xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+      <!-- Naplní renderAiDispatcherModal() -->
+    </div>
+  </div>
+
+  <!-- ==================== MODÁL 6: TERMINÁL VODIČA & E-POD ==================== -->
+  <div id="driver-terminal-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-[#131A26] border border-sky-500/35 rounded-2xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-[#1E293B] pb-3">
+        <div>
+          <h3 class="font-display font-semibold text-lg text-white flex items-center gap-2">
+            <i data-lucide="tablet-smartphone" class="w-5 h-5 text-sky-400"></i>
+            <span>Terminál vodiča &amp; Elektronický podpis (e-POD)</span>
+          </h3>
+          <p class="text-xs text-slate-400 mt-0.5">Potvrdenie priebehu jazdy, hlásenie kolóny na D1/R1 a podpis príjemcu pre CMR</p>
+        </div>
+        <button type="button" onclick="closeModal('driver-terminal-modal')" class="text-slate-400 hover:text-white cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label for="dt-shipment-select" class="block text-xs text-slate-300 mb-1">Vybraná zásielka</label>
+          <select id="dt-shipment-select" onchange="syncDriverTerminalSelection()" class="w-full px-3 py-2 rounded-xl bg-[#0B0F17] border border-[#1E293B] text-sm text-white"></select>
+        </div>
+        <div>
+          <label for="dt-recipient-name" class="block text-xs text-slate-300 mb-1">Meno / pečiatka príjemcu</label>
+          <input type="text" id="dt-recipient-name" placeholder="napr. Ing. Peter Horváth (Sklad príjmu)" class="w-full px-3 py-2 rounded-xl bg-[#0B0F17] border border-[#1E293B] text-sm text-white" />
+        </div>
+      </div>
+
+      <!-- Rýchle úkony vodiča na trase -->
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" onclick="driverActionLoading()" class="px-3 py-2 rounded-xl bg-[#0B0F17] hover:bg-slate-800 border border-[#1E293B] text-xs text-slate-200 flex items-center gap-1.5 cursor-pointer">
+          <i data-lucide="package-check" class="w-3.5 h-3.5 text-amber-400"></i>
+          <span>Potvrdiť naloženie</span>
+        </button>
+        <button type="button" onclick="driverActionTrafficJam()" class="px-3 py-2 rounded-xl bg-[#0B0F17] hover:bg-slate-800 border border-[#1E293B] text-xs text-amber-300 flex items-center gap-1.5 cursor-pointer">
+          <i data-lucide="alert-octagon" class="w-3.5 h-3.5 text-amber-400"></i>
+          <span>Hlásiť kolónu (+25 min ETA)</span>
+        </button>
+      </div>
+
+      <!-- Plátno na elektronický podpis príjemcu -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between text-xs text-slate-400">
+          <span>Podpis príjemcu (myšou alebo dotykom):</span>
+          <button type="button" onclick="clearSignatureCanvas()" class="text-rose-300 hover:text-rose-200 flex items-center gap-1 cursor-pointer">
+            <i data-lucide="eraser" class="w-3.5 h-3.5"></i>
+            <span>Vymazať podpis</span>
+          </button>
+        </div>
+        <div class="rounded-xl bg-white border-2 border-dashed border-slate-500 overflow-hidden">
+          <canvas id="epod-canvas" class="w-full h-40 block touch-none cursor-crosshair"></canvas>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-2 pt-2 border-t border-[#1E293B]">
+        <button type="button" onclick="closeModal('driver-terminal-modal')" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs sm:text-sm text-slate-200 cursor-pointer">
+          Zavrieť
+        </button>
+        <button type="button" onclick="confirmDeliveryAndSaveSignature()" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer">
+          <i data-lucide="file-signature" class="w-4 h-4"></i>
+          <span>Potvrdiť doručenie a uložiť podpis do CMR</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODÁL 7: POTVRDENIE AKCIE ==================== -->
+  <div id="confirm-modal" class="hidden fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-[#131A26] border border-slate-700 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+      <h3 id="confirm-modal-title" class="font-display font-semibold text-base text-white">Potvrdenie akcie</h3>
+      <p id="confirm-modal-message" class="text-xs sm:text-sm text-slate-300"></p>
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button type="button" onclick="closeModal('confirm-modal')" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs sm:text-sm text-slate-200 cursor-pointer">
+          Nie
+        </button>
+        <button type="button" id="confirm-modal-accept-btn" class="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-semibold text-xs sm:text-sm cursor-pointer">
+          Potvrdiť
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST OZNAMY SO SPÄTNÝM VRÁTENÍM (UNDO) -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-[80] flex flex-col gap-2 max-w-sm w-[92%] sm:w-auto"></div>
+
+  <script>
+    /* =========================================================================
+       KONŠTANTY A ÚDAJOVÝ MODEL PRE TATRA CARGO // OS v15.0
+       ========================================================================= */
+    const STORAGE_KEY = 'TATRA_CARGO_OS_STATE_V15';
+    const MAX_AETR_MINUTES = 270; // 04h 30m nepretržitej jazdy (ES 561/2006)
+
+    // 7 kľúčových logistických uzlov Slovenska na SVG mape (860x440)
+    const SLOVAK_HUBS = [
+      { id: 'BA', name: 'Bratislava', x: 108, y: 304, region: 'Západ' },
+      { id: 'TT', name: 'Trnava', x: 162, y: 278, region: 'Západ' },
+      { id: 'NR', name: 'Nitra', x: 226, y: 298, region: 'Západ' },
+      { id: 'ZA', name: 'Žilina', x: 388, y: 168, region: 'Sever' },
+      { id: 'BB', name: 'Banská Bystrica', x: 432, y: 238, region: 'Stred' },
+      { id: 'PO', name: 'Prešov', x: 676, y: 158, region: 'Východ' },
+      { id: 'KE', name: 'Košice', x: 716, y: 212, region: 'Východ' },
+    ];
+
+    // Vzdialenosti medzi mestami na Slovensku v km (symetrická matica)
+    const DISTANCE_MATRIX_KM = {
+      'Bratislava-Trnava': 48,
+      'Bratislava-Nitra': 92,
+      'Bratislava-Žilina': 202,
+      'Bratislava-Banská Bystrica': 210,
+      'Bratislava-Prešov': 442,
+      'Bratislava-Košice': 408,
+      'Trnava-Nitra': 52,
+      'Trnava-Žilina': 168,
+      'Trnava-Banská Bystrica': 176,
+      'Trnava-Prešov': 408,
+      'Trnava-Košice': 374,
+      'Nitra-Žilina': 185,
+      'Nitra-Banská Bystrica': 126,
+      'Nitra-Prešov': 358,
+      'Nitra-Košice': 324,
+      'Žilina-Banská Bystrica': 92,
+      'Žilina-Prešov': 248,
+      'Žilina-Košice': 272,
+      'Banská Bystrica-Prešov': 234,
+      'Banská Bystrica-Košice': 212,
+      'Prešov-Košice': 36,
+    };
+
+    const VEHICLE_SPECS = {
+      'Dodávka do 3,5t': { maxPayloadKg: 1200, avgSpeedKmh: 82, ratePerKm: 0.78, baseFee: 35, axlesDefault: '2', isLight: true },
+      'Nákladné auto Solo do 12t': { maxPayloadKg: 6500, avgSpeedKmh: 72, ratePerKm: 1.24, baseFee: 65, axlesDefault: '2', isLight: false },
+      'Kamión TIR 24t': { maxPayloadKg: 24000, avgSpeedKmh: 66, ratePerKm: 1.78, baseFee: 115, axlesDefault: '4+', isLight: false },
+    };
+
+    function createSeedState() {
+      return {
+        activeTab: 'prehlad',
+        statusFilter: 'Všetky',
+        driverFilter: 'ALL',
+        searchQuery: '',
+        cityFilter: null,
+        selectedMapHub: 'ZA',
+        selectedMapShipmentId: 'TC-401',
+        fleetStatusFilter: 'Všetky',
+        gpsRunning: false,
+        gpsSpeed: 1,
+        calculator: {
+          origin: 'Bratislava',
+          destination: 'Košice',
+          vehicleType: 'Kamión TIR 24t',
+          weightKg: 14500,
+          emissionClass: 'EURO 6',
+          axles: '4+',
+          pallets: 18,
+        },
+        vehicles: [
+          {
+            id: 'VEH-1',
+            plate: 'BA-419TC',
+            model: 'Tatra Phoenix 8x8 Euro 6',
+            type: 'Kamión TIR 24t',
+            driver: 'Jozef Šimko',
+            maxPayloadKg: 24000,
+            hub: 'Bratislava',
+            status: 'Aktívny',
+            fuelPct: 84,
+            aetrRemainingMin: 215,
+          },
+          {
+            id: 'VEH-2',
+            plate: 'ZA-702KL',
+            model: 'Volvo FH16 460 Globetrotter',
+            type: 'Kamión TIR 24t',
+            driver: 'Marek Kováč',
+            maxPayloadKg: 24000,
+            hub: 'Žilina',
+            status: 'Aktívny',
+            fuelPct: 68,
+            aetrRemainingMin: 58,
+          },
+          {
+            id: 'VEH-3',
+            plate: 'KE-915SR',
+            model: 'MAN TGS 26.440 6x2',
+            type: 'Nákladné auto Solo do 12t',
+            driver: 'Peter Baláž',
+            maxPayloadKg: 6500,
+            hub: 'Košice',
+            status: 'Aktívny',
+            fuelPct: 91,
+            aetrRemainingMin: 165,
+          },
+          {
+            id: 'VEH-4',
+            plate: 'NR-305GH',
+            model: 'Mercedes-Benz Sprinter 519 CDI',
+            type: 'Dodávka do 3,5t',
+            driver: 'Lukáš Horváth',
+            maxPayloadKg: 1200,
+            hub: 'Nitra',
+            status: 'Voľný',
+            fuelPct: 95,
+            aetrRemainingMin: 270,
+          },
+          {
+            id: 'VEH-5',
+            plate: 'BB-188DT',
+            model: 'Scania R450 Highline',
+            type: 'Kamión TIR 24t',
+            driver: 'Martin Polák',
+            maxPayloadKg: 24000,
+            hub: 'Banská Bystrica',
+            status: 'Voľný',
+            fuelPct: 76,
+            aetrRemainingMin: 38,
+          },
+          {
+            id: 'VEH-6',
+            plate: 'TT-554RV',
+            model: 'Iveco Stralis NP 460 CNG',
+            type: 'Nákladné auto Solo do 12t',
+            driver: 'Tomáš Varga',
+            maxPayloadKg: 6500,
+            hub: 'Trnava',
+            status: 'Servis',
+            fuelPct: 45,
+            aetrRemainingMin: 240,
+          },
+        ],
+        shipments: [
+          {
+            id: 'TC-401',
+            origin: 'Bratislava',
+            destination: 'Košice',
+            sender: 'VW Slovakia a.s.',
+            recipient: 'U. S. Steel Košice',
+            cargo: 'Lisované karosárske diely',
+            weightKg: 18400,
+            vehiclePlate: 'BA-419TC',
+            driver: 'Jozef Šimko',
+            vehicleType: 'Kamión TIR 24t',
+            status: 'Na ceste',
+            progress: 58,
+            eta: 'Dnes, 19:45',
+            priceEur: 890,
+            pallets: 24,
+            onTime: true,
+            epodSignature: null,
+            epodRecipient: '',
+            epodTimestamp: '',
+          },
+          {
+            id: 'TC-402',
+            origin: 'Žilina',
+            destination: 'Nitra',
+            sender: 'Kia Slovakia s.r.o.',
+            recipient: 'Jaguar Land Rover SK',
+            cargo: 'Prevodovky a elektronické zväzky',
+            weightKg: 12200,
+            vehiclePlate: 'ZA-702KL',
+            driver: 'Marek Kováč',
+            vehicleType: 'Kamión TIR 24t',
+            status: 'Na ceste',
+            progress: 34,
+            eta: 'Dnes, 18:10',
+            priceEur: 460,
+            pallets: 16,
+            onTime: true,
+            epodSignature: null,
+            epodRecipient: '',
+            epodTimestamp: '',
+          },
+          {
+            id: 'TC-403',
+            origin: 'Prešov',
+            destination: 'Banská Bystrica',
+            sender: 'Tatramat - ohrievače vody',
+            recipient: 'Stredoslovenská distribučná',
+            cargo: 'Priemyselné ohrievače a rozvádzače',
+            weightKg: 5400,
+            vehiclePlate: 'KE-915SR',
+            driver: 'Peter Baláž',
+            vehicleType: 'Nákladné auto Solo do 12t',
+            status: 'Na ceste',
+            progress: 76,
+            eta: 'Dnes, 17:35',
+            priceEur: 395,
+            pallets: 10,
+            onTime: true,
+            epodSignature: null,
+            epodRecipient: '',
+            epodTimestamp: '',
+          },
+          {
+            id: 'TC-404',
+            origin: 'Trnava',
+            destination: 'Žilina',
+            sender: 'Sachs Slovakia Trnava',
+            recipient: 'Scheidt & Bachmann Žilina',
+            cargo: 'Spojkové sety a presné ložiská',
+            weightKg: 980,
+            vehiclePlate: '',
+            driver: 'Nepriradený',
+            vehicleType: 'Dodávka do 3,5t',
+            status: 'Čaká',
+            progress: 0,
+            eta: 'Zajtra, 09:00',
+            priceEur: 245,
+            pallets: 4,
+            onTime: true,
+            epodSignature: null,
+            epodRecipient: '',
+            epodTimestamp: '',
+          },
+          {
+            id: 'TC-405',
+            origin: 'Nitra',
+            destination: 'Bratislava',
+            sender: 'Foxconn Slovakia Nitra',
+            recipient: 'DHL Logistics Hub BA',
+            cargo: 'Serverové moduly a optika',
+            weightKg: 2100,
+            vehiclePlate: 'KE-915SR',
+            driver: 'Peter Baláž',
+            vehicleType: 'Nákladné auto Solo do 12t',
+            status: 'Doručené',
+            progress: 100,
+            eta: 'Doručené o 13:20',
+            priceEur: 280,
+            pallets: 6,
+            onTime: true,
+            epodSignature: null,
+            epodRecipient: 'M. Kováčová (DHL BA)',
+            epodTimestamp: '13:20',
+          },
+          {
+            id: 'TC-406',
+            origin: 'Banská Bystrica',
+            destination: 'Košice',
+            sender: 'Smurfit Westrock Štúrovo/BB',
+            recipient: 'East Logistics Košice',
+            cargo: 'Vlnitá lepenka a obalové rolky',
+            weightKg: 15600,
+            vehiclePlate: 'BA-419TC',
+            driver: 'Jozef Šimko',
+            vehicleType: 'Kamión TIR 24t',
+            status: 'Doručené',
+            progress: 100,
+            eta: 'Doručené o 11:05',
+            priceEur: 540,
+            pallets: 20,
+            onTime: false,
+            epodSignature: null,
+            epodRecipient: 'J. Novák (East Log)',
+            epodTimestamp: '11:05',
+          },
+        ],
+        journal: [
+          {
+            id: 'LOG-1',
+            time: getCurrentTimeShort(),
+            text: 'Systém TATRA CARGO // OS v15.0 inicializovaný pre Centrálny dispečing SR.',
+            type: 'info',
+            unread: true,
+            shipmentId: 'TC-401',
+            targetTab: 'prehlad',
+          },
+          {
+            id: 'LOG-2',
+            time: getCurrentTimeShort(),
+            text: 'Upozornenie AETR: Vozidlo BB-188DT (Martin Polák) má nízky zostatok jazdy (00h 38m).',
+            type: 'warning',
+            unread: true,
+            shipmentId: null,
+            targetTab: 'vozovy-park',
+          },
+        ],
+      };
+    }
+
+    function getCurrentTimeShort() {
+      try {
+        return new Date().toLocaleTimeString('sk-SK', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        });
+      } catch (_) {
+        return '12:00:00';
+      }
+    }
+
+    function formatEur(val) {
+      const num = Number(val);
+      const safe = Number.isFinite(num) ? num : 0;
+      return (
+        safe.toLocaleString('sk-SK', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }) + ' €'
+      );
+    }
+
+    function formatMinutesToHm(totalMin) {
+      const mins = Math.max(0, Math.round(Number(totalMin) || 0));
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      return `${String(h).padStart(2, '0')}h ${String(m).padStart(2, '0')}m`;
+    }
+
+    function getDistanceKm(origin, destination) {
+      if (!origin || !destination) return 150;
+      if (origin === destination) return 18; // Mestský rozvoz v rámci uzla
+      const keyAB = `${origin}-${destination}`;
+      const keyBA = `${destination}-${origin}`;
+      if (typeof DISTANCE_MATRIX_KM[keyAB] === 'number') return DISTANCE_MATRIX_KM[keyAB];
+      if (typeof DISTANCE_MATRIX_KM[keyBA] === 'number') return DISTANCE_MATRIX_KM[keyBA];
+      return 195;
+    }
+
+    /* =========================================================================
+       STAV APLIKÁCIE A BEZPEČNÉ ULOŽENIE V LOCALSTORAGE
+       ========================================================================= */
+    let appState = loadInitialState();
+    let gpsIntervalId = null;
+    let lastDeletedUndo = null; // { shipment, index }
+    let editingShipmentId = null;
+    let activeTrackingShipmentId = null;
+
+    function loadInitialState() {
+      const seed = createSeedState();
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return seed;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.shipments) || !Array.isArray(parsed.vehicles)) {
+          return seed;
+        }
+        return {
+          ...seed,
+          ...parsed,
+          calculator: {
+            ...seed.calculator,
+            ...(parsed.calculator && typeof parsed.calculator === 'object' ? parsed.calculator : {}),
+          },
+          vehicles: parsed.vehicles,
+          shipments: parsed.shipments,
+          journal: Array.isArray(parsed.journal) ? parsed.journal : seed.journal,
+        };
+      } catch (err) {
+        console.warn('Nepodarilo sa načítať stav z localStorage, používam predvolené dáta:', err);
+        return seed;
+      }
+    }
+
+    function persistState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+      } catch (err) {
+        console.warn('Nepodarilo sa uložiť stav do localStorage:', err);
+      }
+    }
+
+    function addJournalEntry(text, type = 'info', shipmentId = null, targetTab = 'prehlad') {
+      const entry = {
+        id: 'LOG-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+        time: getCurrentTimeShort(),
+        text: String(text || 'Zmena v systéme'),
+        type,
+        unread: true,
+        shipmentId,
+        targetTab,
+      };
+      appState.journal = [entry, ...(appState.journal || [])].slice(0, 60);
+      renderJournal();
+      persistState();
+    }
+
+    /* =========================================================================
+       TOAST OZNAMY (BEZ POUŽITIA alert() / confirm())
+       ========================================================================= */
+    function showToast(message, variant = 'info', undoCallback = null) {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+
+      const palette = {
+        info: 'bg-[#131A26] border-slate-700 text-slate-100',
+        success: 'bg-[#131A26] border-emerald-500/50 text-emerald-100',
+        warning: 'bg-[#131A26] border-amber-500/50 text-amber-100',
+        error: 'bg-[#131A26] border-rose-500/50 text-rose-100',
+      };
+
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-xl border shadow-2xl text-xs sm:text-sm transition-all ${palette[variant] || palette.info}`;
+
+      const textSpan = document.createElement('span');
+      textSpan.textContent = message;
+      toast.appendChild(textSpan);
+
+      if (typeof undoCallback === 'function') {
+        const undoBtn = document.createElement('button');
+        undoBtn.type = 'button';
+        undoBtn.textContent = 'Späť';
+        undoBtn.className = 'px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs shrink-0 cursor-pointer';
+        undoBtn.addEventListener('click', () => {
+          undoCallback();
+          toast.remove();
+        });
+        toast.appendChild(undoBtn);
+      }
+
+      container.appendChild(toast);
+      refreshIcons();
+
+      setTimeout(() => {
+        if (toast.isConnected) {
+          toast.style.opacity = '0';
+          setTimeout(() => toast.remove(), 220);
+        }
+      }, 4500);
+    }
+
+    function openConfirmModal(title, message, onAccept) {
+      const modal = document.getElementById('confirm-modal');
+      const titleEl = document.getElementById('confirm-modal-title');
+      const msgEl = document.getElementById('confirm-modal-message');
+      const acceptBtn = document.getElementById('confirm-modal-accept-btn');
+      if (!modal || !titleEl || !msgEl || !acceptBtn) return;
+
+      titleEl.textContent = title;
+      msgEl.textContent = message;
+
+      const freshBtn = acceptBtn.cloneNode(true);
+      acceptBtn.parentNode.replaceChild(freshBtn, acceptBtn);
+      freshBtn.addEventListener('click', () => {
+        closeModal('confirm-modal');
+        if (typeof onAccept === 'function') onAccept();
+      });
+
+      modal.classList.remove('hidden');
+      refreshIcons();
+    }
+
+    function closeModal(modalId) {
+      const el = document.getElementById(modalId);
+      if (el) el.classList.add('hidden');
+      if (modalId === 'tracking-modal') {
+        activeTrackingShipmentId = null;
+        editingShipmentId = null;
+      }
+    }
+
+    function refreshIcons() {
+      try {
+        if (window.lucide && typeof window.lucide.createIcons === 'function') {
+          window.lucide.createIcons();
+        }
+      } catch (_) {
+        // Bezpečný fallback ak sa ikony práve načítavajú
+      }
+    }
+
+    /* =========================================================================
+       NAVIGÁCIA MEDZI ZÁLOŽKAMI A ŽIVÝ ČAS SLOVENSKA
+       ========================================================================= */
+    function switchTab(tabName) {
+      const validTabs = ['prehlad', 'kalkulacka', 'vozovy-park', 'analytika'];
+      const target = validTabs.includes(tabName) ? tabName : 'prehlad';
+      appState.activeTab = target;
+
+      document.querySelectorAll('.tab-section').forEach((sec) => {
+        sec.classList.toggle('hidden', sec.id !== `tab-${target}`);
+      });
+
+      document.querySelectorAll('.nav-tab-btn').forEach((btn) => {
+        const isActive = btn.dataset.tabBtn === target;
+        btn.className = isActive
+          ? 'nav-tab-btn flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-amber-500 text-slate-950 shadow-sm transition-all cursor-pointer'
+          : 'nav-tab-btn flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-300 hover:text-white hover:bg-[#192232] transition-all cursor-pointer';
+      });
+
+      if (target === 'prehlad') {
+        renderOverviewSection();
+      } else if (target === 'kalkulacka') {
+        renderCalculatorAndPallets();
+      } else if (target === 'vozovy-park') {
+        renderFleetSection();
+      } else if (target === 'analytika') {
+        renderAnalyticsSection();
+      }
+
+      persistState();
+      refreshIcons();
+    }
+
+    function startClockLoop() {
+      const updateClock = () => {
+        const clockEl = document.getElementById('live-clock-sk');
+        if (!clockEl) return;
+        try {
+          const now = new Date();
+          const skTime = now.toLocaleTimeString('sk-SK', {
+            timeZone: 'Europe/Bratislava',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          });
+          clockEl.textContent = `${skTime} CET`;
+        } catch (_) {
+          clockEl.textContent = getCurrentTimeShort();
+        }
+      };
+      updateClock();
+      setInterval(updateClock, 1000);
+    }
+
+    /* =========================================================================
+       DENNÍK DISPEČERA (ROZBAĽOVACÍ PANEL V HLAVIČKE)
+       ========================================================================= */
+    function toggleJournalDropdown(event) {
+      if (event) event.stopPropagation();
+      const dd = document.getElementById('journal-dropdown');
+      if (!dd) return;
+      dd.classList.toggle('hidden');
+      renderJournal();
+    }
+
+    function markAllJournalRead() {
+      (appState.journal || []).forEach((item) => {
+        item.unread = false;
+      });
+      renderJournal();
+      persistState();
+    }
+
+    function clearJournal() {
+      appState.journal = [];
+      renderJournal();
+      persistState();
+      showToast('Denník dispečera bol vymazaný.', 'info');
+    }
+
+    function handleJournalItemClick(entryId) {
+      const entry = (appState.journal || []).find((e) => e.id === entryId);
+      if (!entry) return;
+      entry.unread = false;
+      const dd = document.getElementById('journal-dropdown');
+      if (dd) dd.classList.add('hidden');
+      renderJournal();
+      persistState();
+
+      if (entry.shipmentId) {
+        switchTab('prehlad');
+        openTrackingModal(entry.shipmentId);
+      } else if (entry.targetTab) {
+        switchTab(entry.targetTab);
+      }
+    }
+
+    function renderJournal() {
+      const badge = document.getElementById('journal-unread-badge');
+      const listEl = document.getElementById('journal-list');
+      const entries = appState.journal || [];
+      const unreadCount = entries.filter((e) => e.unread).length;
+
+      if (badge) {
+        if (unreadCount > 0) {
+          badge.textContent = String(unreadCount);
+          badge.classList.remove('hidden');
+          badge.classList.add('inline-flex');
+        } else {
+          badge.classList.add('hidden');
+          badge.classList.remove('inline-flex');
+        }
+      }
+
+      if (!listEl) return;
+      if (entries.length === 0) {
+        listEl.innerHTML = `<div class="py-8 text-center text-xs text-slate-400">Žiadne zaznamenané udalosti.</div>`;
+        return;
+      }
+
+      const dotColor = {
+        info: 'bg-sky-400',
+        success: 'bg-emerald-400',
+        warning: 'bg-amber-400',
+        error: 'bg-rose-400',
+      };
+
+      listEl.innerHTML = entries
+        .map(
+          (item) => `
+          <button
+            type="button"
+            onclick="handleJournalItemClick('${item.id}')"
+            class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-[#192232] transition flex items-start gap-2.5 cursor-pointer ${
+              item.unread ? 'bg-amber-500/5' : ''
+            }"
+          >
+            <span class="w-2 h-2 rounded-full mt-1.5 shrink-0 ${dotColor[item.type] || dotColor.info}"></span>
+            <div class="flex-1 min-w-0">
+              <p class="text-xs text-slate-200 leading-snug ${item.unread ? 'font-semibold text-white' : ''}">${escapeHtml(item.text)}</p>
+              <span class="text-[10px] font-mono-tech text-slate-400">${escapeHtml(item.time)}</span>
+            </div>
+          </button>
+        `
+        )
+        .join('');
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    /* =========================================================================
+       PREHĽAD: KPI KARTY, INTERAKTÍVNA MAPA SR A GPS SIMULÁCIA
+       ========================================================================= */
+    function renderOverviewSection() {
+      renderKpiCards();
+      renderSlovakiaMap();
+      renderMapInspector();
+      populateDriverFilterDropdown();
+      renderStatusFilterPills();
+      renderShipmentsTable();
+      updateGpsControlVisuals();
+      refreshIcons();
+    }
+
+    function renderKpiCards() {
+      const shipments = appState.shipments || [];
+      const active = shipments.filter((s) => s.status === 'Na ceste');
+      const delivered = shipments.filter((s) => s.status === 'Doručené');
+      const waiting = shipments.filter((s) => s.status === 'Čaká');
+      const totalRevenue = shipments.reduce((sum, s) => sum + (Number(s.priceEur) || 0), 0);
+      const totalWeight = shipments.reduce((sum, s) => sum + (Number(s.weightKg) || 0), 0);
+
+      const elActive = document.getElementById('kpi-active-count');
+      const elDelivered = document.getElementById('kpi-delivered-count');
+      const elWaiting = document.getElementById('kpi-waiting-count');
+      const elRevenue = document.getElementById('kpi-total-revenue');
+      const elWeight = document.getElementById('kpi-total-weight');
+
+      if (elActive) elActive.textContent = String(active.length);
+      if (elDelivered) elDelivered.textContent = String(delivered.length);
+      if (elWaiting) elWaiting.textContent = String(waiting.length);
+      if (elRevenue) elRevenue.textContent = formatEur(totalRevenue);
+      if (elWeight) elWeight.textContent = `Celková hmotnosť: ${totalWeight.toLocaleString('sk-SK')} kg`;
+    }
+
+    function getHubByName(name) {
+      return SLOVAK_HUBS.find((h) => h.name === name) || SLOVAK_HUBS[0];
+    }
+
+    function renderSlovakiaMap() {
+      const corridorsLayer = document.getElementById('map-corridors-layer');
+      const hubsLayer = document.getElementById('map-hubs-layer');
+      const trucksLayer = document.getElementById('map-trucks-layer');
+      if (!corridorsLayer || !hubsLayer || !trucksLayer) return;
+
+      const shipments = appState.shipments || [];
+      const selectedShipment = shipments.find((s) => s.id === appState.selectedMapShipmentId) || null;
+
+      // 1. Koridory aktívnych zásielok ("Na ceste")
+      const activeShipments = shipments.filter((s) => s.status === 'Na ceste');
+      corridorsLayer.innerHTML = activeShipments
+        .map((s) => {
+          const h1 = getHubByName(s.origin);
+          const h2 = getHubByName(s.destination);
+          const isSelectedRoute = selectedShipment && selectedShipment.id === s.id;
+          return `
+            <line
+              x1="${h1.x}" y1="${h1.y}" x2="${h2.x}" y2="${h2.y}"
+              stroke="${isSelectedRoute ? '#F59E0B' : '#10B981'}"
+              stroke-width="${isSelectedRoute ? '4' : '2.5'}"
+              stroke-opacity="${isSelectedRoute ? '0.95' : '0.55'}"
+              class="route-animated"
+            />
+          `;
+        })
+        .join('');
+
+      // 2. Uzlové mestá Slovenska
+      hubsLayer.innerHTML = SLOVAK_HUBS.map((hub) => {
+        const isSelected = !appState.selectedMapShipmentId && appState.selectedMapHub === hub.name;
+        const relatedCount = shipments.filter((s) => s.origin === hub.name || s.destination === hub.name).length;
+        return `
+          <g
+            onclick="selectMapHub('${hub.name}')"
+            class="cursor-pointer"
+            transform="translate(${hub.x}, ${hub.y})"
+          >
+            ${
+              isSelected
+                ? `<circle r="14" fill="none" stroke="#F59E0B" stroke-width="2" class="beacon-ring" />`
+                : ''
+            }
+            <circle
+              r="${isSelected ? '8' : '6.5'}"
+              fill="${isSelected ? '#F59E0B' : '#1E293B'}"
+              stroke="${isSelected ? '#FEF3C7' : '#38BDF8'}"
+              stroke-width="2.2"
+            />
+            <text
+              x="0"
+              y="-13"
+              text-anchor="middle"
+              fill="${isSelected ? '#FDE68A' : '#E2E8F0'}"
+              font-size="12"
+              font-weight="600"
+              font-family="Space Grotesk, sans-serif"
+            >${hub.name}</text>
+            <text
+              x="0"
+              y="21"
+              text-anchor="middle"
+              fill="#94A3B8"
+              font-size="10"
+              font-family="JetBrains Mono, monospace"
+            >${relatedCount} prepr.</text>
+          </g>
+        `;
+      }).join('');
+
+      // 3. Značky vozidiel pre zásielky v stave "Na ceste"
+      trucksLayer.innerHTML = activeShipments
+        .map((s) => {
+          const h1 = getHubByName(s.origin);
+          const h2 = getHubByName(s.destination);
+          const t = Math.max(0, Math.min(1, (Number(s.progress) || 0) / 100));
+          const cx = h1.x + (h2.x - h1.x) * t;
+          const cy = h1.y + (h2.y - h1.y) * t;
+          const isSelected = appState.selectedMapShipmentId === s.id;
+
+          return `
+            <g
+              onclick="selectMapShipment('${s.id}')"
+              class="cursor-pointer"
+              transform="translate(${cx.toFixed(1)}, ${cy.toFixed(1)})"
+            >
+              <rect
+                x="-28"
+                y="-13"
+                width="56"
+                height="24"
+                rx="7"
+                fill="${isSelected ? '#F59E0B' : '#10B981'}"
+                stroke="${isSelected ? '#FFFBEB' : '#064E3B'}"
+                stroke-width="2"
+              />
+              <text
+                x="0"
+                y="3"
+                text-anchor="middle"
+                fill="#061018"
+                font-size="10.5"
+                font-weight="700"
+                font-family="JetBrains Mono, monospace"
+              >${s.progress}%</text>
+              <text
+                x="0"
+                y="-18"
+                text-anchor="middle"
+                fill="#F8FAFC"
+                font-size="10"
+                font-weight="600"
+                font-family="JetBrains Mono, monospace"
+              >${s.id}</text>
+            </g>
+          `;
+        })
+        .join('');
+    }
+
+    function selectMapHub(hubName) {
+      appState.selectedMapShipmentId = null;
+      appState.selectedMapHub = hubName;
+      renderSlovakiaMap();
+      renderMapInspector();
+      persistState();
+    }
+
+    function selectMapShipment(shipmentId) {
+      const s = (appState.shipments || []).find((item) => item.id === shipmentId);
+      if (!s) return;
+      appState.selectedMapShipmentId = shipmentId;
+      appState.selectedMapHub = s.destination || s.origin;
+      renderSlovakiaMap();
+      renderMapInspector();
+      persistState();
+    }
+
+    function renderMapInspector() {
+      const panel = document.getElementById('map-inspector-panel');
+      if (!panel) return;
+
+      const shipments = appState.shipments || [];
+      const selectedShip = shipments.find((s) => s.id === appState.selectedMapShipmentId);
+
+      if (selectedShip) {
+        panel.innerHTML = `
+          <div class="space-y-3.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-mono-tech uppercase px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/35">
+                Detail vozidla na trase
+              </span>
+              <button
+                type="button"
+                onclick="selectMapHub('${escapeHtml(selectedShip.destination)}')"
+                class="text-xs text-slate-400 hover:text-white cursor-pointer"
+              >
+                Prehľad mesta
+              </button>
+            </div>
+
+            <div>
+              <h3 class="font-display font-bold text-xl text-white">
+                ${escapeHtml(selectedShip.id)} • ${escapeHtml(selectedShip.origin)} → ${escapeHtml(selectedShip.destination)}
+              </h3>
+              <p class="text-xs text-slate-400 mt-0.5">${escapeHtml(selectedShip.cargo)}</p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5 text-xs">
+              <div class="p-2.5 rounded-xl bg-[#0B0F17] border border-[#1E293B]">
+                <span class="text-slate-400 block">Vodič</span>
+                <span class="font-medium text-white">${escapeHtml(selectedShip.driver)}</span>
+              </div>
+              <div class="p-2.5 rounded-xl bg-[#0B0F17] border border-[#1E293B]">
+                <span class="text-slate-400 block">ŠPZ vozidla</span>
+                <span class="font-mono-tech text-amber-300">${escapeHtml(selectedShip.vehiclePlate || 'Nepriradené')}</span>
+              </div>
+              <div class="p-2.5 rounded-xl bg-[#0B0F17] border border-[#1E293B]">
+                <span class="text-slate-400 block">Postup trasy</span>
+                <span class="font-mono-tech text-emerald-400">${selectedShip.progress} %</span>
+              </div>
+              <div class="p-2.5 rounded-xl bg-[#0B0F17] border border-[#1E293B]">
+                <span class="text-slate-400 block">Odhad (ETA)</span>
+                <span class="text-slate-200">${escapeHtml(selectedShip.eta)}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="pt-3 border-t border-[#1E293B] flex flex-wrap gap-2">
+            <button
+              type="button"
+              onclick="openTrackingModal('${selectedShip.id}')"
+              class="flex-1 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs cursor-pointer"
+            >
+              Otvoriť detail &amp; CMR
+            </button>
+            <button
+              type="button"
+              onclick="applyCityFilter('${escapeHtml(selectedShip.destination)}')"
+              class="px-3 py-2 rounded-xl bg-[#0B0F17] hover:bg-slate-800 border border-[#1E293B] text-xs text-slate-200 cursor-pointer"
+            >
+              Filtrovať mesto
+            </button>
+          </div>
+        `;
+        return;
+      }
+
+      const hubName = appState.selectedMapHub || 'Žilina';
+      const hubObj = getHubByName(hubName);
+      const hubShipments = shipments.filter((s) => s.origin === hubName || s.destination === hubName);
+
+      panel.innerHTML = `
+        <div class="space-y-3.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-mono-tech uppercase px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-300 border border-sky-500/35">
+              Logistický uzol SR • ${escapeHtml(hubObj.region)}
+            </span>
+            <span class="text-xs font-mono-tech text-slate-400">${hubShipments.length} zásielok</span>
+          </div>
+
+          <div>
+            <h3 class="font-display font-bold text-xl text-white">${escapeHtml(hubName)}</h3>
+            <p class="text-xs text-slate-400 mt-0.5">
+              Prepravy vychádzajúce z mesta alebo smerujúce do uzla ${escapeHtml(hubName)}.
+            </p>
+          </div>
+
+          <div class="space-y-1.5">
+            <span class="text-xs text-slate-400 block">Súvisiace ID zásielok:</span>
+            ${
+              hubShipments.length > 0
+                ? `<div class="flex flex-wrap gap-1.5">
+                    ${hubShipments
+                      .map(
+                        (s) => `
+                        <button
+                          type="button"
+                          onclick="openTrackingModal('${s.id}')"
+                          class="px-2.5 py-1 rounded-lg bg-[#0B0F17] hover:bg-amber-500/20 border border-[#1E293B] hover:border-amber-500/40 font-mono-tech text-xs text-amber-300 cursor-pointer"
+                        >
+                          ${escapeHtml(s.id)} (${escapeHtml(s.status)})
+                        </button>
+                      `
+                      )
+                      .join('')}
+                   </div>`
+                : `<p class="text-xs text-slate-500 italic">Momentálne žiadne naviazané zásielky.</p>`
+            }
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-[#1E293B]">
+          <button
+            type="button"
+            onclick="applyCityFilter('${escapeHtml(hubName)}')"
+            class="w-full px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs sm:text-sm cursor-pointer"
+          >
+            Filtrovať tabuľku pre mesto ${escapeHtml(hubName)}
+          </button>
+        </div>
+      `;
+    }
+
+    /* =========================================================================
+       ŽIVÁ GPS SIMULÁCIA + PREPOJENIE S TACHOGRAFOM AETR
+       ========================================================================= */
+    function toggleGpsSimulation() {
+      appState.gpsRunning = !appState.gpsRunning;
+      if (appState.gpsRunning) {
+        startGpsTicker();
+        addJournalEntry(`Spustená živá GPS simulácia (rýchlosť ${appState.gpsSpeed}x).`, 'success', null, 'prehlad');
+        showToast(`Živá GPS simulácia spustená (${appState.gpsSpeed}x).`, 'success');
+      } else {
+        stopGpsTicker();
+        addJournalEntry('Živá GPS simulácia pozastavená dispečerom.', 'info', null, 'prehlad');
+        showToast('Živá GPS simulácia pozastavená.', 'info');
+      }
+      updateGpsControlVisuals();
+      persistState();
+    }
+
+    function startGpsTicker() {
+      stopGpsTicker();
+      gpsIntervalId = setInterval(() => {
+        if (!appState.gpsRunning) return;
+        stepGpsSimulation(appState.gpsSpeed);
+      }, 1000);
+    }
+
+    function stopGpsTicker() {
+      if (gpsIntervalId) {
+        clearInterval(gpsIntervalId);
+        gpsIntervalId = null;
+      }
+    }
+
+    function setGpsSpeed(speed) {
+      const valid = [1, 2, 5];
+      appState.gpsSpeed = valid.includes(speed) ? speed : 1;
+      updateGpsControlVisuals();
+      persistState();
+    }
+
+    function updateGpsControlVisuals() {
+      const pill = document.getElementById('gps-sim-status-pill');
+      const label = document.getElementById('toggle-gps-label');
+      const icon = document.getElementById('toggle-gps-icon');
+
+      if (pill) {
+        if (appState.gpsRunning) {
+          pill.textContent = `GPS AKTÍVNE (${appState.gpsSpeed}x)`;
+          pill.className = 'px-2 py-0.5 rounded-full text-[11px] font-mono-tech bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+        } else {
+          pill.textContent = 'GPS PAUZA';
+          pill.className = 'px-2 py-0.5 rounded-full text-[11px] font-mono-tech bg-slate-800 text-slate-300 border border-slate-700';
+        }
+      }
+
+      if (label) {
+        label.textContent = appState.gpsRunning ? 'Pozastaviť GPS' : 'Živá GPS simulácia';
+      }
+
+      if (icon) {
+        icon.setAttribute('data-lucide', appState.gpsRunning ? 'pause' : 'play');
+      }
+
+      document.querySelectorAll('.gps-speed-btn').forEach((btn) => {
+        const s = Number(btn.dataset.speed);
+        const active = s === appState.gpsSpeed;
+        btn.className = active
+          ? 'gps-speed-btn px-2 py-1 rounded-lg bg-amber-500 text-slate-950 font-bold cursor-pointer'
+          : 'gps-speed-btn px-2 py-1 rounded-lg text-slate-400 hover:text-white cursor-pointer';
+      });
+
+      refreshIcons();
+    }
+
+    function stepGpsSimulation(speedMultiplier) {
+      const mult = Number(speedMultiplier) || 1;
+      const stepDelta = 2 * mult;
+      let anyChanged = false;
+
+      const activePlates = new Set();
+
+      (appState.shipments || []).forEach((s) => {
+        if (s.status === 'Na ceste') {
+          anyChanged = true;
+          if (s.vehiclePlate) activePlates.add(s.vehiclePlate);
+
+          const currentProg = Number(s.progress) || 0;
+          const nextProg = Math.min(100, currentProg + stepDelta);
+          s.progress = nextProg;
+
+          if (nextProg >= 100) {
+            s.status = 'Doručené';
+            s.eta = `Doručené o ${getCurrentTimeShort().slice(0, 5)}`;
+            addJournalEntry(
+              `Zásielka ${s.id} (${s.origin} → ${s.destination}) dorazila do cieľa cez GPS simuláciu.`,
+              'success',
+              s.id,
+              'prehlad'
+            );
+            showToast(`Zásielka ${s.id} bola doručená do cieľa (${s.destination}).`, 'success');
+          }
+        }
+      });
+
+      // Odpočet času jazdy v tachografe AETR pre aktívne vozidlá na trase
+      (appState.vehicles || []).forEach((v) => {
+        if (v.status === 'Aktívny' && activePlates.has(v.plate)) {
+          const prev = Number(v.aetrRemainingMin);
+          const safeMin = Number.isFinite(prev) ? prev : MAX_AETR_MINUTES;
+          v.aetrRemainingMin = Math.max(0, safeMin - 1 * mult);
+        }
+      });
+
+      if (anyChanged) {
+        renderKpiCards();
+        renderSlovakiaMap();
+        renderMapInspector();
+        renderShipmentsTable();
+        if (appState.activeTab === 'vozovy-park') renderFleetSection();
+        if (appState.activeTab === 'analytika') renderAnalyticsSection();
+        if (activeTrackingShipmentId) {
+          renderTrackingModal();
+        }
+        persistState();
+      }
+    }
+
+    function dispatchWaitingShipments() {
+      const waiting = (appState.shipments || []).filter((s) => s.status === 'Čaká');
+      if (waiting.length === 0) {
+        showToast('Momentálne nie sú žiadne čakajúce zásielky na odoslanie.', 'info');
+        return;
+      }
+
+      const freeVehicles = (appState.vehicles || []).filter((v) => v.status === 'Voľný');
+      let dispatchedCount = 0;
+
+      waiting.forEach((s) => {
+        s.status = 'Na ceste';
+        s.progress = Math.max(8, Number(s.progress) || 0);
+        if (!s.vehiclePlate || s.driver === 'Nepriradený') {
+          const candidate = freeVehicles.shift();
+          if (candidate) {
+            s.vehiclePlate = candidate.plate;
+            s.driver = candidate.driver;
+            candidate.status = 'Aktívny';
+          } else {
+            s.vehiclePlate = s.vehiclePlate || 'BA-419TC';
+            s.driver = s.driver && s.driver !== 'Nepriradený' ? s.driver : 'Jozef Šimko';
+          }
+        }
+        dispatchedCount += 1;
+      });
+
+      addJournalEntry(`Odštartovaných ${dispatchedCount} čakajúcich zásielok na trasu.`, 'info', null, 'prehlad');
+      showToast(`Spustených ${dispatchedCount} zásielok do stavu Na ceste.`, 'success');
+
+      if (!appState.gpsRunning) {
+        appState.gpsRunning = true;
+        startGpsTicker();
+        updateGpsControlVisuals();
+      }
+
+      renderOverviewSection();
+      if (appState.activeTab === 'vozovy-park') renderFleetSection();
+      persistState();
+    }
+
+    /* =========================================================================
+       TABUĽKA ZÁSIELOK, VYHĽADÁVANIE, FILTRE, ZMENA STAVU A MAZANIE
+       ========================================================================= */
+    function handleSearchInput(val) {
+      appState.searchQuery = String(val || '');
+      const clearBtn = document.getElementById('clear-search-btn');
+      if (clearBtn) {
+        clearBtn.classList.toggle('hidden', appState.searchQuery.trim().length === 0);
+      }
+      renderShipmentsTable();
+      persistState();
+    }
+
+    function clearSearchInput() {
+      const input = document.getElementById('shipment-search-input');
+      if (input) input.value = '';
+      handleSearchInput('');
+    }
+
+    function setStatusFilter(statusName) {
+      appState.statusFilter = statusName;
+      renderStatusFilterPills();
+      renderShipmentsTable();
+      persistState();
+    }
+
+    function handleDriverFilterChange(driverName) {
+      appState.driverFilter = driverName || 'ALL';
+      renderShipmentsTable();
+      persistState();
+    }
+
+    function applyCityFilter(cityName) {
+      appState.cityFilter = cityName;
+      renderShipmentsTable();
+      persistState();
+      const tableCard = document.getElementById('shipments-table-body');
+      if (tableCard) tableCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function clearCityFilter() {
+      appState.cityFilter = null;
+      renderShipmentsTable();
+      persistState();
+    }
+
+    function resetAllTableFilters() {
+      appState.statusFilter = 'Všetky';
+      appState.driverFilter = 'ALL';
+      appState.cityFilter = null;
+      appState.searchQuery = '';
+      const searchEl = document.getElementById('shipment-search-input');
+      if (searchEl) searchEl.value = '';
+      const clearBtn = document.getElementById('clear-search-btn');
+      if (clearBtn) clearBtn.classList.add('hidden');
+      const driverEl = document.getElementById('driver-filter-select');
+      if (driverEl) driverEl.value = 'ALL';
+      renderStatusFilterPills();
+      renderShipmentsTable();
+      persistState();
+    }
+
+    function populateDriverFilterDropdown() {
+      const select = document.getElementById('driver-filter-select');
+      if (!select) return;
+
+      const shipments = appState.shipments || [];
+      const driverCounts = {};
+      shipments.forEach((s) => {
+        const drv = s.driver || 'Nepriradený';
+        driverCounts[drv] = (driverCounts[drv] || 0) + 1;
+      });
+      (appState.vehicles || []).forEach((v) => {
+        if (v.driver && !(v.driver in driverCounts)) {
+          driverCounts[v.driver] = 0;
+        }
+      });
+
+      const currentVal = appState.driverFilter || 'ALL';
+      const options = [`<option value="ALL">Všetci vodiči (${shipments.length})</option>`];
+      Object.keys(driverCounts)
+        .sort()
+        .forEach((drv) => {
+          const selected = currentVal === drv ? 'selected' : '';
+          options.push(`<option value="${escapeHtml(drv)}" ${selected}>${escapeHtml(drv)} (${driverCounts[drv]})</option>`);
+        });
+
+      select.innerHTML = options.join('');
+    }
+
+    function renderStatusFilterPills() {
+      const container = document.getElementById('status-filter-pills');
+      if (!container) return;
+
+      const shipments = appState.shipments || [];
+      const statuses = [
+        { key: 'Všetky', count: shipments.length },
+        { key: 'Na ceste', count: shipments.filter((s) => s.status === 'Na ceste').length },
+        { key: 'Doručené', count: shipments.filter((s) => s.status === 'Doručené').length },
+        { key: 'Čaká', count: shipments.filter((s) => s.status === 'Čaká').length },
+      ];
+
+      container.innerHTML = statuses
+        .map((st) => {
+          const active = appState.statusFilter === st.key;
+          const cls = active
+            ? 'px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-500 text-slate-950 transition cursor-pointer'
+            : 'px-3 py-1.5 rounded-xl text-xs font-medium bg-[#0B0F17] text-slate-300 hover:text-white border border-[#1E293B] transition cursor-pointer';
+          return `
+            <button type="button" onclick="setStatusFilter('${st.key}')" class="${cls}">
+              ${st.key} <span class="font-mono-tech ml-1 opacity-85">(${st.count})</span>
+            </button>
+          `;
+        })
+        .join('');
+    }
+
+    function getFilteredShipments() {
+      const q = (appState.searchQuery || '').trim().toLowerCase();
+      return (appState.shipments || []).filter((s) => {
+        if (appState.statusFilter && appState.statusFilter !== 'Všetky') {
+          if (s.status !== appState.statusFilter) return false;
+        }
+        if (appState.driverFilter && appState.driverFilter !== 'ALL') {
+          if ((s.driver || 'Nepriradený') !== appState.driverFilter) return false;
+        }
+        if (appState.cityFilter) {
+          if (s.origin !== appState.cityFilter && s.destination !== appState.cityFilter) return false;
+        }
+        if (q) {
+          const haystack = [
+            s.id,
+            s.origin,
+            s.destination,
+            s.sender,
+            s.recipient,
+            s.cargo,
+            s.driver,
+            s.vehiclePlate,
+          ]
+            .join(' ')
+            .toLowerCase();
+          if (!haystack.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function renderShipmentsTable() {
+      const tbody = document.getElementById('shipments-table-body');
+      const emptyBox = document.getElementById('shipments-empty-state');
+      const cityBanner = document.getElementById('active-city-filter-banner');
+      const resetBtn = document.getElementById('reset-table-filters-btn');
+      if (!tbody || !emptyBox) return;
+
+      const hasAnyFilter =
+        appState.statusFilter !== 'Všetky' ||
+        appState.driverFilter !== 'ALL' ||
+        Boolean(appState.cityFilter) ||
+        Boolean((appState.searchQuery || '').trim());
+
+      if (resetBtn) {
+        resetBtn.classList.toggle('hidden', !hasAnyFilter);
+      }
+
+      if (cityBanner) {
+        if (appState.cityFilter) {
+          cityBanner.innerHTML = `Aktívny filter uzla: <strong class="text-amber-300">${escapeHtml(appState.cityFilter)}</strong> <button type="button" onclick="clearCityFilter()" class="ml-2 underline text-sky-300 hover:text-sky-200 cursor-pointer">Zrušiť filter mesta</button>`;
+        } else {
+          cityBanner.textContent = 'Správa aktívnych, čakajúcich a doručených zásielok v sieti SR';
+        }
+      }
+
+      const filtered = getFilteredShipments();
+      if (filtered.length === 0) {
+        tbody.innerHTML = '';
+        emptyBox.classList.remove('hidden');
+        return;
+      }
+
+      emptyBox.classList.add('hidden');
+      const statusBadgeMap = {
+        'Na ceste': 'bg-amber-500/15 text-amber-300 border-amber-500/35',
+        'Doručené': 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
+        'Čaká': 'bg-sky-500/15 text-sky-300 border-sky-500/35',
+      };
+
+      tbody.innerHTML = filtered
+        .map((s) => {
+          const prog = Math.max(0, Math.min(100, Number(s.progress) || 0));
+          const badgeStyle = statusBadgeMap[s.status] || 'bg-slate-800 text-slate-300 border-slate-700';
+
+          return `
+            <tr class="hover:bg-[#192232]/70 transition">
+              <td class="py-3 px-4 font-mono-tech font-semibold">
+                <button
+                  type="button"
+                  onclick="openTrackingModal('${s.id}')"
+                  class="text-amber-300 hover:text-amber-200 underline decoration-amber-500/40 underline-offset-4 cursor-pointer"
+                >
+                  ${escapeHtml(s.id)}
+                </button>
+              </td>
+              <td class="py-3 px-4">
+                <div class="font-medium text-white">${escapeHtml(s.origin)} → ${escapeHtml(s.destination)}</div>
+                <div class="text-xs text-slate-400">ETA: ${escapeHtml(s.eta)}</div>
+              </td>
+              <td class="py-3 px-4">
+                <div class="text-slate-200">${escapeHtml(s.cargo)}</div>
+                <div class="text-xs font-mono-tech text-slate-400">${(Number(s.weightKg) || 0).toLocaleString('sk-SK')} kg • ${Number(s.pallets) || 0} EUR</div>
+              </td>
+              <td class="py-3 px-4">
+                <div class="text-slate-200">${escapeHtml(s.driver || 'Nepriradený')}</div>
+                <div class="text-xs font-mono-tech text-slate-400">${escapeHtml(s.vehiclePlate || 'Bez ŠPZ')}</div>
+              </td>
+              <td class="py-3 px-4 w-36">
+                <div class="flex items-center justify-between text-xs font-mono-tech text-slate-300 mb-1">
+                  <span>${prog}%</span>
+                </div>
+                <div class="w-full h-2 rounded-full bg-[#0B0F17] overflow-hidden border border-[#1E293B]">
+                  <div class="h-full rounded-full ${prog === 100 ? 'bg-emerald-400' : 'bg-amber-400'}" style="width: ${prog}%"></div>
+                </div>
+              </td>
+              <td class="py-3 px-4">
+                <select
+                  aria-label="Zmeniť stav zásielky ${escapeHtml(s.id)}"
+                  onchange="changeShipmentStatus('${s.id}', this.value)"
+                  class="px-2.5 py-1 rounded-lg border text-xs font-medium cursor-pointer ${badgeStyle} bg-[#0B0F17]"
+                >
+                  <option value="Čaká" ${s.status === 'Čaká' ? 'selected' : ''}>Čaká</option>
+                  <option value="Na ceste" ${s.status === 'Na ceste' ? 'selected' : ''}>Na ceste</option>
+                  <option value="Doručené" ${s.status === 'Doručené' ? 'selected' : ''}>Doručené</option>
+                </select>
+              </td>
+              <td class="py-3 px-4 text-right font-mono-tech font-semibold text-white">
+                ${formatEur(s.priceEur)}
+              </td>
+              <td class="py-3 px-4 text-right">
+                <div class="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onclick="openTrackingModal('${s.id}')"
+                    title="Detail a CMR"
+                    class="p-1.5 rounded-lg bg-[#0B0F17] hover:bg-slate-800 border border-[#1E293B] text-slate-200 cursor-pointer"
+                  >
+                    <i data-lucide="file-text" class="w-4 h-4"></i>
+                  </button>
+                  <button
+                    type="button"
+                    onclick="deleteShipment('${s.id}')"
+                    title="Zmazať zásielku"
+                    class="p-1.5 rounded-lg bg-[#0B0F17] hover:bg-rose-950 border border-[#1E293B] hover:border-rose-500/40 text-slate-300 hover:text-rose-300 cursor-pointer"
+                  >
+                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                  </button>
+                </div>
+              </td>
+            </tr>
+          `;
+        })
+        .join('');
+
+      refreshIcons();
+    }
+
+    function changeShipmentStatus(shipmentId, newStatus) {
+      const idx = (appState.shipments || []).findIndex((s) => s.id === shipmentId);
+      if (idx === -1) return;
+
+      const shipment = appState.shipments[idx];
+      const prevStatus = shipment.status;
+      const prevProgress = shipment.progress;
+      const prevEta = shipment.eta;
+
+      shipment.status = newStatus;
+      if (newStatus === 'Doručené') {
+        shipment.progress = 100;
+        shipment.eta = `Doručené o ${getCurrentTimeShort().slice(0, 5)}`;
+      } else if (newStatus === 'Na ceste' && (Number(shipment.progress) || 0) === 0) {
+        shipment.progress = 20;
+      } else if (newStatus === 'Čaká') {
+        shipment.progress = 0;
+      }
+
+      renderKpiCards();
+      renderSlovakiaMap();
+      renderMapInspector();
+      renderStatusFilterPills();
+      renderShipmentsTable();
+      if (appState.activeTab === 'analytika') renderAnalyticsSection();
+      if (activeTrackingShipmentId === shipmentId) renderTrackingModal();
+
+      addJournalEntry(
+        `Zmenený stav zásielky ${shipment.id}: ${prevStatus} → ${newStatus}.`,
+        newStatus === 'Doručené' ? 'success' : 'info',
+        shipment.id,
+        'prehlad'
+      );
+
+      showToast(
+        `Stav ${shipment.id} zmenený na "${newStatus}".`,
+        'info',
+        () => {
+          shipment.status = prevStatus;
+          shipment.progress = prevProgress;
+          shipment.eta = prevEta;
+          renderOverviewSection();
+          persistState();
+          showToast(`Obnovený predchádzajúci stav pre ${shipment.id}.`, 'info');
+        }
+      );
+
+      persistState();
+    }
+
+    function deleteShipment(shipmentId) {
+      const idx = (appState.shipments || []).findIndex((s) => s.id === shipmentId);
+      if (idx === -1) return;
+
+      const [removed] = appState.shipments.splice(idx, 1);
+      lastDeletedUndo = { shipment: removed, index: idx };
+
+      if (appState.selectedMapShipmentId === shipmentId) {
+        appState.selectedMapShipmentId = null;
+      }
+      if (activeTrackingShipmentId === shipmentId) {
+        closeModal('tracking-modal');
+      }
+
+      renderOverviewSection();
+      if (appState.activeTab === 'vozovy-park') renderFleetSection();
+      if (appState.activeTab === 'analytika') renderAnalyticsSection();
+
+      addJournalEntry(`Odstránená zásielka ${removed.id} (${removed.origin} → ${removed.destination}).`, 'warning', null, 'prehlad');
+      persistState();
+
+      showToast(
+        `Zásielka ${removed.id} bola odstránená.`,
+        'warning',
+        () => {
+          if (!lastDeletedUndo) return;
+          const targetIdx = Math.min(lastDeletedUndo.index, appState.shipments.length);
+          appState.shipments.splice(targetIdx, 0, lastDeletedUndo.shipment);
+          lastDeletedUndo = null;
+          renderOverviewSection();
+          if (appState.activeTab === 'vozovy-park') renderFleetSection();
+          if (appState.activeTab === 'analytika') renderAnalyticsSection();
+          persistState();
+          showToast(`Zásielka ${removed.id} bola obnovená.`, 'success');
+        }
+      );
+    }
+
+    /* =========================================================================
+       VYTVORENIE NOVEJ ZÁSIELKY (MODÁL)
+       ========================================================================= */
+    function openNewShipmentModal(prefill = null) {
+      const modal = document.getElementById('new-shipment-modal');
+      const originSel = document.getElementById('ns-origin');
+      const destSel = document.getElementById('ns-destination');
+      const vehSel = document.getElementById('ns-vehicle');
+      if (!modal || !originSel || !destSel || !vehSel) return;
+
+      const hubOptions = SLOVAK_HUBS.map((h) => `<option value="${escapeHtml(h.name)}">${escapeHtml(h.name)}</option>`).join('');
+      originSel.innerHTML = hubOptions;
+      destSel.innerHTML = hubOptions;
+
+      const availableVehicles = (appState.vehicles || []).filter((v) => v.status !== 'Servis');
+      const vehiclePool = availableVehicles.length > 0 ? availableVehicles : appState.vehicles || [];
+      vehSel.innerHTML = vehiclePool
+        .map(
+          (v) =>
+            `<option value="${escapeHtml(v.plate)}">${escapeHtml(v.plate)} — ${escapeHtml(v.driver)} (${escapeHtml(v.status)})</option>`
+        )
+        .join('');
+
+      originSel.value = prefill?.origin || 'Bratislava';
+      destSel.value = prefill?.destination || 'Košice';
+      document.getElementById('ns-sender').value = prefill?.sender || 'TATRA LOGISTICS s.r.o.';
+      document.getElementById('ns-recipient').value = prefill?.recipient || 'Východoslovenský sklad SR';
+      document.getElementById('ns-cargo').value = prefill?.cargo || 'Paletovaný tovar a dielce';
+      document.getElementById('ns-weight').value = prefill?.weightKg ?? 4500;
+      document.getElementById('ns-price').value = prefill?.priceEur ? Math.round(prefill.priceEur) : '';
+      document.getElementById('ns-pallets').value = prefill?.pallets ?? 8;
+      document.getElementById('ns-eta').value = prefill?.eta || 'Dnes, 20:15';
+
+      modal.classList.remove('hidden');
+      refreshIcons();
+    }
+
+    function handleCreateShipmentSubmit(event) {
+      event.preventDefault();
+      try {
+        const origin = document.getElementById('ns-origin')?.value || 'Bratislava';
+        const destination = document.getElementById('ns-destination')?.value || 'Košice';
+        const senderRaw = (document.getElementById('ns-sender')?.value || '').trim();
+        const recipientRaw = (document.getElementById('ns-recipient')?.value || '').trim();
+        const cargoRaw = (document.getElementById('ns-cargo')?.value || '').trim();
+        const weightVal = Math.max(50, Number(document.getElementById('ns-weight')?.value) || 2500);
+        const palletsVal = Math.max(0, Math.min(33, Number(document.getElementById('ns-pallets')?.value) || 0));
+        const etaRaw = (document.getElementById('ns-eta')?.value || '').trim() || 'Dnes, 20:00';
+        const plate = document.getElementById('ns-vehicle')?.value || '';
+
+        const vehObj = (appState.vehicles || []).find((v) => v.plate === plate);
+        const distKm = getDistanceKm(origin, destination);
+        const rawPrice = Number(document.getElementById('ns-price')?.value);
+        const computedPrice =
+          Number.isFinite(rawPrice) && rawPrice > 0
+            ? Math.round(rawPrice * 100) / 100
+            : Math.round((120 + distKm * 1.45 + weightVal * 0.012) * 100) / 100;
+
+        const nextNum = 407 + (appState.shipments ? appState.shipments.length : 0);
+        const newId = `TC-${nextNum}`;
+
+        const newShipment = {
+          id: newId,
+          origin,
+          destination,
+          sender: senderRaw || `Odosielateľ (${origin})`,
+          recipient: recipientRaw || `Príjemca (${destination})`,
+          cargo: cargoRaw || 'Všeobecný náklad',
+          weightKg: weightVal,
+          vehiclePlate: vehObj ? vehObj.plate : '',
+          driver: vehObj ? vehObj.driver : 'Nepriradený',
+          vehicleType: vehObj ? vehObj.type : 'Kamión TIR 24t',
+          status: 'Na ceste',
+          progress: 12,
+          eta: etaRaw,
+          priceEur: computedPrice,
+          pallets: palletsVal,
+          onTime: true,
+          epodSignature: null,
+          epodRecipient: '',
+          epodTimestamp: '',
+        };
+
+        if (vehObj && vehObj.status === 'Voľný') {
+          vehObj.status = 'Aktívny';
+        }
+
+        appState.shipments = [newShipment, ...(appState.shipments || [])];
+        appState.selectedMapShipmentId = newId;
+        appState.selectedMapHub = destination;
+
+        closeModal('new-shipment-modal');
+        switchTab('prehlad');
+        renderOverviewSection();
+
+        addJournalEntry(
+          `Vytvorená nová zásielka ${newId} (${origin} → ${destination}, ${formatEur(computedPrice)}).`,
+          'success',
+          newId,
+          'prehlad'
+        );
+        showToast(`Zásielka ${newId} bola pridaná do systému.`, 'success');
+        persistState();
+      } catch (err) {
+        console.error('Chyba pri vytváraní zásielky:', err);
+        showToast('Nepodarilo sa vytvoriť zásielku, skontrolujte zadané údaje.', 'error');
+      }
+    }
+
+    /* =========================================================================
+       DETAILNÉ SLEDOVANIE ZÁSIELKY, ÚPRAVA A DOKLAD CMR
+       ========================================================================= */
+    function openTrackingModal(shipmentId) {
+      activeTrackingShipmentId = shipmentId;
+      editingShipmentId = null;
+      renderTrackingModal();
+      const modal = document.getElementById('tracking-modal');
+      if (modal) modal.classList.remove('hidden');
+      refreshIcons();
+    }
+
+    function toggleEditShipmentInModal(shipmentId) {
+      editingShipmentId = editingShipmentId === shipmentId ? null : shipmentId;
+      renderTrackingModal();
+      refreshIcons();
+    }
+
+    function renderTrackingModal() {
+      const container = document.getElementById('tracking-modal-content');
+      if (!container) return;
+
+      const s = (appState.shipments || []).find((item) => item.id === activeTrackingShipmentId);
+      if (!s) {
+        container.innerHTML = `<p class="text-sm text-slate-300">Zásielka sa nenašla.</p>`;
+        return;
+      }
+
+      const steps = [
+        { title: 'Prijatie objednávky', desc: `Evidencia v dispečingu SR (${s.origin})` },
+        { title: 'Naloženie tovaru', desc: `${s.cargo} (${(Number(s.weightKg) || 0).toLocaleString('sk-SK')} kg)` },
+        { title: 'Preprava po trase', desc: `Koridor ${s.origin} → ${s.destination} • ${s.progress || 0} %` },
+        { title: 'Doručenie príjemcovi', desc: s.epodRecipient ? `Prevzal: ${s.epodRecipient}` : `Odhad: ${s.eta}` },
+      ];
+
+      const activeStepIdx = s.status === 'Doručené' ? 3 : s.status === 'Na ceste' ? 2 : 1;
+      const isEditing = editingShipmentId === s.id;
+
+      const hubOpts = SLOVAK_HUBS.map((h) => `<option value="${escapeHtml(h.name)}">${escapeHtml(h.name)}</option>`).join('');
+      const driverOpts = (appState.vehicles || [])
+        .map(
+          (v) =>
+            `<option value="${escapeHtml(v.driver)}|${escapeHtml(v.plate)}" ${s.driver === v.driver ? 'selected' : ''}>${escapeHtml(v.driver)} (${escapeHtml(v.plate)})</option>`
+        )
+        .join('');
+
+      container.innerHTML = `
+        <div class="flex items-center justify-between border-b border-[#1E293B] pb-3">
+          <div>
+            <span class="text-xs font-mono-tech text-amber-400">${escapeHtml(s.id)}</span>
+            <h3 class="font-display font-bold text-lg text-white">${escapeHtml(s.origin)} → ${escapeHtml(s.destination)}</h3>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              onclick="toggleEditShipmentInModal('${s.id}')"
+              class="px-3 py-1.5 rounded-xl bg-[#0B0F17] hover:bg-slate-800 border border-[#1E293B] text-xs text-amber-300 flex items-center gap-1 cursor-pointer"
+            >
+              <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+              <span>${isEditing ? 'Zrušiť úpravu' : 'Upraviť zásielku'}</span>
+            </button>
+            <button
+              type="button"
+              onclick="openCmrDocument('${s.id}')"
+              class="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-xs text-emerald-300 font-medium flex items-center gap-1 cursor-pointer"
+            >
+              <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+              <span>Tlačiť dodací list / CMR</span>
+            </button>
+            <button type="button" onclick="closeModal('tracking-modal')" class="text-slate-400 hover:text-white cursor-pointer">
+              <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+          </div>
+        </div>
+
+        ${
+          isEditing
+            ? `
+            <form onsubmit="saveShipmentEditSubmit(event, '${s.id}')" class="p-4 rounded-xl bg-[#0B0F17] border border-amber-500/35 space-y-3">
+              <p class="text-xs font-semibold uppercase tracking-wider text-amber-300">Úprava údajov zásielky</p>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs text-slate-400 mb-1">Mesto odoslania</label>
+                  <select id="edit-origin" class="w-full px-3 py-1.5 rounded-lg bg-[#131A26] border border-[#1E293B] text-xs text-white">${hubOpts}</select>
+                </div>
+                <div>
+                  <label class="block text-xs text-slate-400 mb-1">Mesto určenia</label>
+                  <select id="edit-destination" class="w-full px-3 py-1.5 rounded-lg bg-[#131A26] border border-[#1E293B] text-xs text-white">${hubOpts}</select>
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs text-slate-400 mb-1">Náklad</label>
+                  <input id="edit-cargo" type="text" value="${escapeHtml(s.cargo)}" class="w-full px-3 py-1.5 rounded-lg bg-[#131A26] border border-[#1E293B] text-xs text-white" />
+                </div>
+                <div>
+                  <label class="block text-xs text-slate-400 mb-1">Vodič &amp; vozidlo</label>
+                  <select id="edit-driver-plate" class="w-full px-3 py-1.5 rounded-lg bg-[#131A26] border border-[#1E293B] text-xs text-white">
+                    <option value="Nepriradený|">Nepriradený</option>
+                    ${driverOpts}
+                  </select>
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label class="block text-xs text-slate-400 mb-1">Hmotnosť (kg)</label>
+                  <input id="edit-weight" type="number" min="10" value="${Number(s.weightKg) || 0}" class="w-full px-3 py-1.5 rounded-lg bg-[#131A26] border border-[#1E293B] text-xs font-mono-tech text-white" />
+                </div>
+                <div>
+                  <label class="block text-xs text-slate-400 mb-1">Cena (€)</label>
+                  <input id="edit-price" type="number" min="1" step="0.5" value="${Number(s.priceEur) || 0}" class="w-full px-3 py-1.5 rounded-lg bg-[#131A26] border border-[#1E293B] text-xs font-mono-tech text-white" />
+                </div>
+                <div>
+                  <label class="block text-xs text-slate-400 mb-1">Odhad (ETA)</label>
+                  <input id="edit-eta" type="text" value="${escapeHtml(s.eta)}" class="w-full px-3 py-1.5 rounded-lg bg-[#131A26] border border-[#1E293B] text-xs text-white" />
+                </div>
+              </div>
+              <div class="flex justify-end gap-2 pt-1">
+                <button type="submit" class="px-4 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs cursor-pointer">
+                  Uložiť zmeny
+                </button>
+              </div>
+            </form>
+          `
+            : ''
+        }
+
+        <!-- Časová os priebehu -->
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+          ${steps
+            .map((st, idx) => {
+              const done = idx <= activeStepIdx;
+              const current = idx === activeStepIdx;
+              return `
+                <div class="p-3 rounded-xl border ${
+                  current
+                    ? 'bg-amber-500/10 border-amber-500/50'
+                    : done
+                    ? 'bg-emerald-500/10 border-emerald-500/30'
+                    : 'bg-[#0B0F17] border-[#1E293B] opacity-65'
+                }">
+                  <div class="text-[11px] font-mono-tech ${
+                    current ? 'text-amber-300' : done ? 'text-emerald-300' : 'text-slate-400'
+                  }">0${idx + 1} • ${st.title}</div>
+                  <p class="text-xs text-slate-300 mt-1">${escapeHtml(st.desc)}</p>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+
+        <!-- Detaily zásielky -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div class="p-3 rounded-xl bg-[#0B0F17] border border-[#1E293B]">
+            <span class="text-slate-400 block">Vodič</span>
+            <span class="font-medium text-white">${escapeHtml(s.driver || 'Nepriradený')}</span>
+          </div>
+          <div class="p-3 rounded-xl bg-[#0B0F17] border border-[#1E293B]">
+            <span class="text-slate-400 block">Hmotnosť</span>
+            <span class="font-mono-tech text-white">${(Number(s.weightKg) || 0).toLocaleString('sk-SK')} kg</span>
+          </div>
+          <div class="p-3 rounded-xl bg-[#0B0F17] border border-[#1E293B]">
+            <span class="text-slate-400 block">Postup</span>
+            <span class="font-mono-tech text-emerald-400">${s.progress || 0} %</span>
+          </div>
+          <div class="p-3 rounded-xl bg-[#0B0F17] border border-[#1E293B]">
+            <span class="text-slate-400 block">Cena</span>
+            <span class="font-mono-tech text-amber-300 font-semibold">${formatEur(s.priceEur)}</span>
+          </div>
+        </div>
+
+        ${
+          s.epodSignature
+            ? `
+            <div class="p-3 rounded-xl bg-[#0B0F17] border border-emerald-500/30 flex items-center justify-between gap-3">
+              <div>
+                <p class="text-xs font-semibold text-emerald-300">Uložený elektronický podpis príjemcu (e-POD)</p>
+                <p class="text-[11px] text-slate-400">Príjemca: ${escapeHtml(s.epodRecipient || 'Potvrdené')} (${escapeHtml(s.epodTimestamp || '')})</p>
+              </div>
+              <img src="${s.epodSignature}" alt="Podpis príjemcu" class="h-12 bg-white rounded-lg p-1 border border-slate-300" />
+            </div>
+          `
+            : ''
+        }
+      `;
+
+      if (isEditing) {
+        const oEl = document.getElementById('edit-origin');
+        const dEl = document.getElementById('edit-destination');
+        if (oEl) oEl.value = s.origin;
+        if (dEl) dEl.value = s.destination;
+      }
+    }
+
+    function saveShipmentEditSubmit(event, shipmentId) {
+      event.preventDefault();
+      const s = (appState.shipments || []).find((item) => item.id === shipmentId);
+      if (!s) return;
+
+      const driverPlateVal = document.getElementById('edit-driver-plate')?.value || 'Nepriradený|';
+      const [drvName, drvPlate] = driverPlateVal.split('|');
+
+      s.origin = document.getElementById('edit-origin')?.value || s.origin;
+      s.destination = document.getElementById('edit-destination')?.value || s.destination;
+      s.cargo = (document.getElementById('edit-cargo')?.value || s.cargo).trim();
+      s.driver = drvName || 'Nepriradený';
+      s.vehiclePlate = drvPlate || '';
+      s.weightKg = Math.max(10, Number(document.getElementById('edit-weight')?.value) || s.weightKg);
+      s.priceEur = Math.max(1, Number(document.getElementById('edit-price')?.value) || s.priceEur);
+      s.eta = (document.getElementById('edit-eta')?.value || s.eta).trim();
+
+      editingShipmentId = null;
+      renderTrackingModal();
+      renderOverviewSection();
+      if (appState.activeTab === 'vozovy-park') renderFleetSection();
+      if (appState.activeTab === 'analytika') renderAnalyticsSection();
+
+      addJournalEntry(`Upravené údaje zásielky ${s.id} (${s.origin} → ${s.destination}).`, 'info', s.id, 'prehlad');
+      showToast(`Zmeny zásielky ${s.id} boli uložené.`, 'success');
+      persistState();
+      refreshIcons();
+    }
+
+    function openCmrDocument(shipmentId) {
+      const s = (appState.shipments || []).find((item) => item.id === shipmentId);
+      const card = document.getElementById('cmr-print-card');
+      const modal = document.getElementById('cmr-print-modal');
+      if (!s || !card || !modal) return;
+
+      const senderName = s.sender || `Odosielateľ (${s.origin})`;
+      const recipientName = s.recipient || `Príjemca (${s.destination})`;
+      const loadingPlace = `${s.origin} — Logistický terminál SR`;
+
+      card.innerHTML = `
+        <div class="flex items-start justify-between border-b-2 border-slate-900 pb-4">
+          <div>
+            <p class="text-xs font-mono uppercase tracking-widest text-slate-500">Medzinárodný / vnútroštátny nákladný list</p>
+            <h2 class="text-2xl font-bold tracking-tight text-slate-900">DODACÍ LIST / CMR — ${escapeHtml(s.id)}</h2>
+          </div>
+          <div class="text-right text-xs font-mono text-slate-600">
+            <div>TATRA CARGO // OS</div>
+            <div>Stav: <strong>${escapeHtml(s.status)}</strong></div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+          <div class="p-3 rounded-lg border border-slate-300">
+            <div class="font-bold uppercase text-[10px] text-slate-500 mb-1">1. Odosielateľ</div>
+            <div class="font-semibold text-sm">${escapeHtml(senderName)}</div>
+            <div class="text-slate-600 mt-0.5">Miesto nakládky: ${escapeHtml(loadingPlace)}</div>
+          </div>
+          <div class="p-3 rounded-lg border border-slate-300">
+            <div class="font-bold uppercase text-[10px] text-slate-500 mb-1">2. Príjemca</div>
+            <div class="font-semibold text-sm">${escapeHtml(recipientName)}</div>
+            <div class="text-slate-600 mt-0.5">Miesto určenia: ${escapeHtml(s.destination)}, Slovenská republika</div>
+          </div>
+        </div>
+
+        <div class="p-3 rounded-lg border border-slate-300 text-xs space-y-1.5">
+          <div class="font-bold uppercase text-[10px] text-slate-500">6–12. Opis tovaru, hmotnosť a prepravné údaje</div>
+          <div class="flex flex-wrap justify-between gap-2 pt-1">
+            <span><strong>Druh tovaru:</strong> ${escapeHtml(s.cargo)}</span>
+            <span><strong>Hmotnosť:</strong> ${(Number(s.weightKg) || 0).toLocaleString('sk-SK')} kg</span>
+            <span><strong>Palety:</strong> ${Number(s.pallets) || 0} EUR</span>
+          </div>
+          <div class="flex flex-wrap justify-between gap-2 text-slate-700">
+            <span><strong>Vodič:</strong> ${escapeHtml(s.driver || 'Nepriradený')}</span>
+            <span><strong>Vozidlo (ŠPZ):</strong> ${escapeHtml(s.vehiclePlate || '—')}</span>
+            <span><strong>Prepravné:</strong> ${formatEur(s.priceEur)}</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs pt-2">
+          <div class="p-3 rounded-lg border border-slate-300">
+            <div class="font-bold uppercase text-[10px] text-slate-500 mb-2">23. Dopravca &amp; odoslanie</div>
+            <div class="text-slate-700">TATRA CARGO // OS • Odhad: ${escapeHtml(s.eta)}</div>
+            <div class="mt-6 border-t border-dotted border-slate-400 pt-1 text-[11px] text-slate-500">Podpis a pečiatka dopravcu</div>
+          </div>
+          <div class="p-3 rounded-lg border border-slate-300">
+            <div class="font-bold uppercase text-[10px] text-slate-500 mb-2">24. Prevzatie zásielky (e-POD)</div>
+            ${
+              s.epodSignature
+                ? `<img src="${s.epodSignature}" alt="Elektronický podpis príjemcu" class="h-14 object-contain mb-1" />
+                   <div class="text-[11px] text-slate-700">Potvrdil: <strong>${escapeHtml(s.epodRecipient || 'Príjemca')}</strong> (${escapeHtml(s.epodTimestamp || '')})</div>`
+                : `<div class="h-14 flex items-end text-[11px] text-slate-500 border-b border-dotted border-slate-400 pb-1">Podpis príjemcu pri prevzatí</div>`
+            }
+          </div>
+        </div>
+
+        <div class="no-print flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+          <button type="button" onclick="closeModal('cmr-print-modal')" class="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-medium cursor-pointer">
+            Zavrieť náhľad
+          </button>
+          <button type="button" onclick="window.print()" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+            <i data-lucide="printer" class="w-4 h-4"></i>
+            <span>Tlačiť doklad</span>
+          </button>
+        </div>
+      `;
+
+      modal.classList.remove('hidden');
+      refreshIcons();
+    }
+
+    /* =========================================================================
+       KALKULAČKA PREPRAVY, E-MÝTO SR A 2D PLÁNOVAČ EUROPALIET
+       ========================================================================= */
+    function renderCalculatorAndPallets() {
+      const originSel = document.getElementById('calc-origin');
+      const destSel = document.getElementById('calc-destination');
+      const vehSel = document.getElementById('calc-vehicle-type');
+      const weightInput = document.getElementById('calc-weight');
+      const emissionSel = document.getElementById('calc-emission');
+      const axlesSel = document.getElementById('calc-axles');
+
+      if (!originSel || !destSel || !vehSel || !weightInput) return;
+
+      const hubOpts = SLOVAK_HUBS.map((h) => `<option value="${escapeHtml(h.name)}">${escapeHtml(h.name)}</option>`).join('');
+      originSel.innerHTML = hubOpts;
+      destSel.innerHTML = hubOpts;
+
+      const calcState = appState.calculator || {};
+      originSel.value = calcState.origin || 'Bratislava';
+      destSel.value = calcState.destination || 'Košice';
+      vehSel.value = VEHICLE_SPECS[calcState.vehicleType] ? calcState.vehicleType : 'Kamión TIR 24t';
+      weightInput.value = Number(calcState.weightKg) || 4200;
+      if (emissionSel) emissionSel.value = calcState.emissionClass || 'EURO 6';
+      if (axlesSel) axlesSel.value = calcState.axles || '4+';
+
+      const palletCount = clampPalletCount(calcState.pallets ?? 8);
+      const rangeEl = document.getElementById('pallet-range-input');
+      const numEl = document.getElementById('pallet-number-input');
+      if (rangeEl) rangeEl.value = String(palletCount);
+      if (numEl) numEl.value = String(palletCount);
+
+      renderPalletBlueprint(palletCount);
+      recalculateTransport();
+      refreshIcons();
+    }
+
+    function clampPalletCount(val) {
+      const n = Number(val);
+      if (!Number.isFinite(n)) return 1;
+      return Math.max(1, Math.min(33, Math.round(n)));
+    }
+
+    function handlePalletCountChange(val) {
+      const count = clampPalletCount(val);
+      appState.calculator.pallets = count;
+      const rangeEl = document.getElementById('pallet-range-input');
+      const numEl = document.getElementById('pallet-number-input');
+      if (rangeEl && rangeEl.value !== String(count)) rangeEl.value = String(count);
+      if (numEl && numEl.value !== String(count)) numEl.value = String(count);
+
+      renderPalletBlueprint(count);
+      persistState();
+    }
+
+    function adjustPalletCount(delta) {
+      const current = clampPalletCount(appState.calculator?.pallets ?? 8);
+      handlePalletCountChange(current + delta);
+    }
+
+    function setPalletPreset(count) {
+      handlePalletCountChange(count);
+    }
+
+    function recommendVehicleForPallets(pallets) {
+      if (pallets <= 4) return 'Dodávka do 3,5t';
+      if (pallets <= 16) return 'Nákladné auto Solo do 12t';
+      return 'Kamión TIR 24t';
+    }
+
+    function renderPalletBlueprint(count) {
+      const grid = document.getElementById('pallet-blueprint-grid');
+      const occEl = document.getElementById('pallet-occupancy-pct');
+      const ldmEl = document.getElementById('pallet-ldm-value');
+      const recEl = document.getElementById('pallet-recommended-vehicle');
+      const capEl = document.getElementById('pallet-grid-caption');
+
+      const safeCount = clampPalletCount(count);
+      const occupancyPct = Math.round((safeCount / 33) * 100);
+      // 1 EUR paleta (1.2m x 0.8m) v dvoch radoch zaberá cca 0.40 LDM na pár (0.20 LDM / paleta)
+      const ldm = (safeCount * 0.2).toFixed(1).replace('.', ',');
+      const recVehicle = recommendVehicleForPallets(safeCount);
+
+      if (occEl) occEl.textContent = `${occupancyPct} %`;
+      if (ldmEl) ldmEl.textContent = `${ldm} LDM`;
+      if (recEl) recEl.textContent = recVehicle;
+      if (capEl) capEl.textContent = `${safeCount} / 33 EUR paliet`;
+
+      if (!grid) return;
+      const cells = [];
+      for (let i = 1; i <= 33; i++) {
+        const occupied = i <= safeCount;
+        cells.push(`
+          <div
+            title="Pozícia ${i}: ${occupied ? 'Obsadená EUR paleta' : 'Voľné miesto'}"
+            class="h-8 rounded-md border flex items-center justify-center font-mono-tech text-[10px] ${
+              occupied
+                ? 'bg-amber-500/25 border-amber-400 text-amber-200 font-semibold'
+                : 'bg-[#131A26] border-slate-800 text-slate-600'
+            }"
+          >
+            ${occupied ? `P${i}` : '·'}
+          </div>
+        `);
+      }
+      grid.innerHTML = cells.join('');
+    }
+
+    function syncVehicleAndAxles() {
+      const vehType = document.getElementById('calc-vehicle-type')?.value || 'Kamión TIR 24t';
+      const spec = VEHICLE_SPECS[vehType] || VEHICLE_SPECS['Kamión TIR 24t'];
+      const axlesSel = document.getElementById('calc-axles');
+      if (axlesSel && spec.axlesDefault) {
+        axlesSel.value = spec.axlesDefault;
+      }
+      recalculateTransport();
+    }
+
+    function calculateTollEur(distKm, vehType, emissionClass, axles) {
+      const spec = VEHICLE_SPECS[vehType] || VEHICLE_SPECS['Kamión TIR 24t'];
+      const modeBadge = document.getElementById('toll-mode-badge');
+
+      if (spec.isLight) {
+        if (modeBadge) modeBadge.textContent = 'e-Známka SR (0,00 €)';
+        return 0;
+      }
+
+      if (modeBadge) modeBadge.textContent = `Mýtny systém SR (${axles} nápr.)`;
+
+      let baseTollPerKm = 0.16;
+      if (axles === '3') baseTollPerKm = 0.21;
+      if (axles === '4+') baseTollPerKm = 0.27;
+
+      let emissionFactor = 1.0;
+      if (emissionClass === 'EURO 5 / EEV') emissionFactor = 1.18;
+      if (emissionClass === 'Elektrický / CNG') emissionFactor = 0.55;
+
+      return Math.round(distKm * baseTollPerKm * emissionFactor * 100) / 100;
+    }
+
+    function recalculateTransport() {
+      const origin = document.getElementById('calc-origin')?.value || 'Bratislava';
+      const destination = document.getElementById('calc-destination')?.value || 'Košice';
+      const vehicleType = document.getElementById('calc-vehicle-type')?.value || 'Kamión TIR 24t';
+      const weightKg = Math.max(10, Number(document.getElementById('calc-weight')?.value) || 1000);
+      const emissionClass = document.getElementById('calc-emission')?.value || 'EURO 6';
+      const axles = document.getElementById('calc-axles')?.value || '4+';
+
+      appState.calculator = {
+        ...appState.calculator,
+        origin,
+        destination,
+        vehicleType,
+        weightKg,
+        emissionClass,
+        axles,
+      };
+
+      const spec = VEHICLE_SPECS[vehicleType] || VEHICLE_SPECS['Kamión TIR 24t'];
+      const distKm = getDistanceKm(origin, destination);
+      const totalHours = distKm / Math.max(30, spec.avgSpeedKmh);
+      const hrs = Math.floor(totalHours);
+      const mins = Math.round((totalHours - hrs) * 60);
+
+      const freightBase = spec.baseFee + distKm * spec.ratePerKm + weightKg * 0.008;
+      const tollEur = calculateTollEur(distKm, vehicleType, emissionClass, axles);
+      const subtotal = freightBase + tollEur;
+      const totalWithVat = Math.round(subtotal * 1.2 * 100) / 100;
+
+      const warnBox = document.getElementById('calc-warning-box');
+      const warnText = document.getElementById('calc-warning-text');
+      if (warnBox && warnText) {
+        if (weightKg > spec.maxPayloadKg) {
+          warnBox.classList.remove('hidden');
+          warnText.textContent = `Prekročená nosnosť pre vozidlo "${vehicleType}" (${weightKg.toLocaleString('sk-SK')} kg > limit ${spec.maxPayloadKg.toLocaleString('sk-SK')} kg). Zvážte ťažšie vozidlo.`;
+        } else if (origin === destination) {
+          warnBox.classList.remove('hidden');
+          warnText.textContent = `Zvolené rovnaké mesto odoslania a určenia (${origin}). Výpočet zohľadňuje mestský rozvoz (${distKm} km).`;
+        } else {
+          warnBox.classList.add('hidden');
+        }
+      }
+
+      const dEl = document.getElementById('calc-res-distance');
+      const tEl = document.getElementById('calc-res-time');
+      const tollEl = document.getElementById('calc-res-toll');
+      const totEl = document.getElementById('calc-res-total');
+      const brEl = document.getElementById('calc-price-breakdown');
+
+      if (dEl) dEl.textContent = `${distKm} km`;
+      if (tEl) tEl.textContent = `${hrs}h ${String(mins).padStart(2, '0')}m`;
+      if (tollEl) tollEl.textContent = formatEur(tollEur);
+      if (totEl) totEl.textContent = formatEur(totalWithVat);
+      if (brEl) brEl.textContent = `Prepravné bez DPH: ${formatEur(freightBase)} • E-mýto SR: ${formatEur(tollEur)}`;
+
+      persistState();
+    }
+
+    function createShipmentFromCalculator() {
+      const c = appState.calculator || {};
+      const spec = VEHICLE_SPECS[c.vehicleType] || VEHICLE_SPECS['Kamión TIR 24t'];
+      const distKm = getDistanceKm(c.origin, c.destination);
+      const freightBase = spec.baseFee + distKm * spec.ratePerKm + (Number(c.weightKg) || 1000) * 0.008;
+      const tollEur = calculateTollEur(distKm, c.vehicleType, c.emissionClass, c.axles);
+      const totalWithVat = Math.round((freightBase + tollEur) * 1.2 * 100) / 100;
+
+      openNewShipmentModal({
+        origin: c.origin,
+        destination: c.destination,
+        weightKg: c.weightKg,
+        priceEur: totalWithVat,
+        pallets: c.pallets,
+        cargo: `Preprava (${c.pallets || 0} EUR paliet, ${c.emissionClass || 'EURO 6'})`,
+      });
+    }
+
+    /* =========================================================================
+       VOZOVÝ PARK, PRIRADENÉ ZÁSIELKY A TACHOGRAF AETR
+       ========================================================================= */
+    function setFleetFilter(statusName) {
+      appState.fleetStatusFilter = statusName;
+      renderFleetSection();
+      persistState();
+    }
+
+    function renderFleetSection() {
+      const pillsContainer = document.getElementById('fleet-filter-pills');
+      const grid = document.getElementById('fleet-cards-grid');
+      if (!grid) return;
+
+      const vehicles = appState.vehicles || [];
+      const shipments = appState.shipments || [];
+
+      if (pillsContainer) {
+        const filters = ['Všetky', 'Aktívny', 'Voľný', 'Servis'];
+        pillsContainer.innerHTML = filters
+          .map((f) => {
+            const active = appState.fleetStatusFilter === f;
+            const cls = active
+              ? 'px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-500 text-slate-950 cursor-pointer'
+              : 'px-3 py-1.5 rounded-xl text-xs font-medium bg-[#0B0F17] text-slate-300 hover:text-white border border-[#1E293B] cursor-pointer';
+            return `<button type="button" onclick="setFleetFilter('${f}')" class="${cls}">${f}</button>`;
+          })
+          .join('');
+      }
+
+      const visibleVehicles =
+        appState.fleetStatusFilter === 'Všetky'
+          ? vehicles
+          : vehicles.filter((v) => v.status === appState.fleetStatusFilter);
+
+      const statusBadge = {
+        'Aktívny': 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
+        'Voľný': 'bg-sky-500/15 text-sky-300 border-sky-500/35',
+        'Servis': 'bg-rose-500/15 text-rose-300 border-rose-500/35',
+      };
+
+      grid.innerHTML = visibleVehicles
+        .map((v) => {
+          const assigned = shipments.filter(
+            (s) => s.driver === v.driver || (v.plate && s.vehiclePlate === v.plate)
+          );
+          const remMin = Math.max(0, Math.min(MAX_AETR_MINUTES, Number(v.aetrRemainingMin) || 0));
+          const aetrPct = Math.round((remMin / MAX_AETR_MINUTES) * 100);
+          const needsBreakSoon = remMin <= 60;
+
+          let barColor = 'bg-emerald-400';
+          if (remMin <= 45) barColor = 'bg-rose-500';
+          else if (remMin <= 90) barColor = 'bg-amber-400';
+
+          return `
+            <div class="bg-[#131A26] border border-[#1E293B] rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4">
+              <div class="space-y-3">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <span class="font-mono-tech text-sm font-bold text-amber-300">${escapeHtml(v.plate)}</span>
+                    <h3 class="font-display font-semibold text-base text-white">${escapeHtml(v.model)}</h3>
+                    <p class="text-xs text-slate-400">Vodič: <strong class="text-slate-200">${escapeHtml(v.driver)}</strong> • Depo: ${escapeHtml(v.hub)}</p>
+                  </div>
+                  <span class="px-2.5 py-1 rounded-lg border text-xs font-medium ${statusBadge[v.status] || 'bg-slate-800 text-slate-300 border-slate-700'}">
+                    ${escapeHtml(v.status)}
+                  </span>
+                </div>
+
+                <div class="flex items-center justify-between text-xs text-slate-400 bg-[#0B0F17] px-3 py-2 rounded-xl border border-[#1E293B]">
+                  <span>Nosnosť: <strong class="font-mono-tech text-slate-200">${(Number(v.maxPayloadKg) || 0).toLocaleString('sk-SK')} kg</strong></span>
+                  <span>Palivo: <strong class="font-mono-tech text-slate-200">${Number(v.fuelPct) || 0} %</strong></span>
+                </div>
+
+                <!-- Tachograf AETR -->
+                <div class="p-3 rounded-xl bg-[#0B0F17] border border-[#1E293B] space-y-2">
+                  <div class="flex items-center justify-between text-xs">
+                    <span class="text-slate-400 flex items-center gap-1">
+                      <i data-lucide="gauge" class="w-3.5 h-3.5 text-amber-400"></i>
+                      <span>Tachograf AETR (zostatok):</span>
+                    </span>
+                    <span class="font-mono-tech font-semibold text-white">${formatMinutesToHm(remMin)}</span>
+                  </div>
+                  <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                    <div class="h-full rounded-full ${barColor} transition-all" style="width: ${aetrPct}%"></div>
+                  </div>
+                  <div class="flex items-center justify-between gap-2 pt-0.5">
+                    <span class="text-[11px] ${needsBreakSoon ? 'text-amber-300 font-medium' : 'text-slate-400'}">
+                      ${needsBreakSoon ? 'Blíži sa povinná 45-min prestávka!' : 'Limit nepretržitej jazdy v norme'}
+                    </span>
+                    <button
+                      type="button"
+                      onclick="takeAetrBreak('${v.id}')"
+                      class="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-[11px] font-medium text-amber-300 cursor-pointer"
+                    >
+                      Pauza 45m
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Priradené zásielky vodiča -->
+                <div class="space-y-1.5">
+                  <span class="text-[11px] uppercase tracking-wider text-slate-400 block">Priradené zásielky (${assigned.length})</span>
+                  ${
+                    assigned.length > 0
+                      ? `<div class="flex flex-wrap gap-1.5">
+                          ${assigned
+                            .map(
+                              (s) => `
+                              <button
+                                type="button"
+                                onclick="openTrackingModal('${s.id}')"
+                                class="px-2 py-1 rounded-lg bg-[#0B0F17] hover:bg-slate-800 border border-[#1E293B] text-xs font-mono-tech text-sky-300 cursor-pointer"
+                              >
+                                ${escapeHtml(s.id)} • ${escapeHtml(s.origin)}→${escapeHtml(s.destination)}
+                              </button>
+                            `
+                            )
+                            .join('')}
+                        </div>`
+                      : `<p class="text-xs text-slate-500">Žiadne aktívne priradené zásielky.</p>`
+                  }
+                </div>
+              </div>
+
+              <!-- Prepínanie stavu vozidla priamo na karte -->
+              <div class="pt-3 border-t border-[#1E293B] flex items-center gap-1.5">
+                ${['Aktívny', 'Voľný', 'Servis']
+                  .map((st) => {
+                    const isCurrent = v.status === st;
+                    return `
+                      <button
+                        type="button"
+                        onclick="changeVehicleStatus('${v.id}', '${st}')"
+                        class="flex-1 py-1.5 rounded-xl text-xs font-medium transition cursor-pointer ${
+                          isCurrent
+                            ? 'bg-amber-500 text-slate-950 font-semibold'
+                            : 'bg-[#0B0F17] hover:bg-slate-800 text-slate-300 border border-[#1E293B]'
+                        }"
+                      >
+                        ${st}
+                      </button>
+                    `;
+                  })
+                  .join('')}
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+
+      refreshIcons();
+    }
+
+    function changeVehicleStatus(vehicleId, newStatus) {
+      const v = (appState.vehicles || []).find((item) => item.id === vehicleId);
+      if (!v || v.status === newStatus) return;
+
+      v.status = newStatus;
+      renderFleetSection();
+      addJournalEntry(`Vozidlo ${v.plate} (${v.driver}) zmenilo stav na "${newStatus}".`, newStatus === 'Servis' ? 'warning' : 'info', null, 'vozovy-park');
+      showToast(`Stav vozidla ${v.plate}: ${newStatus}.`, 'info');
+      persistState();
+    }
+
+    function takeAetrBreak(vehicleId) {
+      const v = (appState.vehicles || []).find((item) => item.id === vehicleId);
+      if (!v) return;
+
+      v.aetrRemainingMin = MAX_AETR_MINUTES;
+      renderFleetSection();
+      addJournalEntry(`Vodič ${v.driver} (${v.plate}) odčerpal 45-minútovú prestávku AETR (limit obnovený na 04h 30m).`, 'success', null, 'vozovy-park');
+      showToast(`Prestávka 45 min potvrdená pre vodiča ${v.driver}.`, 'success');
+      persistState();
+    }
+
+    function openAddVehicleModal() {
+      const modal = document.getElementById('add-vehicle-modal');
+      const hubSel = document.getElementById('av-hub');
+      if (hubSel) {
+        hubSel.innerHTML = SLOVAK_HUBS.map((h) => `<option value="${escapeHtml(h.name)}">${escapeHtml(h.name)}</option>`).join('');
+      }
+      if (modal) modal.classList.remove('hidden');
+      refreshIcons();
+    }
+
+    function handleAddVehicleSubmit(event) {
+      event.preventDefault();
+      const plateRaw = (document.getElementById('av-plate')?.value || '').trim().toUpperCase();
+      const modelRaw = (document.getElementById('av-model')?.value || '').trim();
+      const driverRaw = (document.getElementById('av-driver')?.value || '').trim();
+      const typeVal = document.getElementById('av-type')?.value || 'Kamión TIR 24t';
+      const payloadVal = Math.max(500, Number(document.getElementById('av-payload')?.value) || 24000);
+      const hubVal = document.getElementById('av-hub')?.value || 'Bratislava';
+
+      if (!plateRaw || !modelRaw || !driverRaw) {
+        showToast('Vyplňte ŠPZ, model vozidla aj meno vodiča.', 'warning');
+        return;
+      }
+
+      const newVeh = {
+        id: 'VEH-' + Date.now(),
+        plate: plateRaw,
+        model: modelRaw,
+        type: typeVal,
+        driver: driverRaw,
+        maxPayloadKg: payloadVal,
+        hub: hubVal,
+        status: 'Voľný',
+        fuelPct: 100,
+        aetrRemainingMin: MAX_AETR_MINUTES,
+      };
+
+      appState.vehicles = [newVeh, ...(appState.vehicles || [])];
+      closeModal('add-vehicle-modal');
+      document.getElementById('add-vehicle-form')?.reset();
+      renderFleetSection();
+      populateDriverFilterDropdown();
+      addJournalEntry(`Pridané nové vozidlo ${newVeh.plate} (${newVeh.driver}, depo ${newVeh.hub}).`, 'success', null, 'vozovy-park');
+      showToast(`Vozidlo ${newVeh.plate} bolo zaradené do vozového parku.`, 'success');
+      persistState();
+    }
+
+    /* =========================================================================
+       MODUL AI DISPEČER
+       ========================================================================= */
+    function openAiDispatcherModal() {
+      renderAiDispatcherModal();
+      const modal = document.getElementById('ai-dispatcher-modal');
+      if (modal) modal.classList.remove('hidden');
+      refreshIcons();
+    }
+
+    function renderAiDispatcherModal() {
+      const container = document.getElementById('ai-dispatcher-content');
+      if (!container) return;
+
+      const shipments = appState.shipments || [];
+      const vehicles = appState.vehicles || [];
+      const waitingShipments = shipments.filter((s) => s.status === 'Čaká');
+      const freeVehicles = vehicles.filter((v) => v.status === 'Voľný');
+      const activeCount = shipments.filter((s) => s.status === 'Na ceste').length;
+      const deliveredCount = shipments.filter((s) => s.status === 'Doručené').length;
+
+      const utilizationPct =
+        vehicles.length > 0
+          ? Math.round((vehicles.filter((v) => v.status === 'Aktívny').length / vehicles.length) * 100)
+          : 0;
+      const efficiencyIdx = Math.min(
+        99,
+        Math.max(62, 74 + deliveredCount * 4 + activeCount * 3 - waitingShipments.length * 5)
+      );
+
+      const lowAetrVehicles = vehicles.filter((v) => (Number(v.aetrRemainingMin) || 0) <= 60);
+
+      const pairProposals = waitingShipments
+        .map((s) => {
+          const candidate = freeVehicles.find((fv) => !fv._reservedInModal);
+          if (!candidate) return null;
+          candidate._reservedInModal = true;
+          return { shipment: s, vehicle: candidate };
+        })
+        .filter(Boolean);
+
+      freeVehicles.forEach((fv) => delete fv._reservedInModal);
+
+      container.innerHTML = `
+        <div class="flex items-center justify-between border-b border-[#1E293B] pb-3">
+          <div>
+            <h3 class="font-display font-bold text-lg text-white flex items-center gap-2">
+              <i data-lucide="cpu" class="w-5 h-5 text-emerald-400"></i>
+              <span>AI Dispečer — Inteligentný audit siete SR</span>
+            </h3>
+            <p class="text-xs text-slate-400 mt-0.5">Analýza voľných kapacít, čakajúcich zásielok a limitov tachografu AETR</p>
+          </div>
+          <button type="button" onclick="closeModal('ai-dispatcher-modal')" class="text-slate-400 hover:text-white cursor-pointer">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3 text-center">
+          <div class="p-3 rounded-xl bg-[#0B0F17] border border-[#1E293B]">
+            <span class="text-[11px] text-slate-400 block">Index efektivity</span>
+            <span class="text-xl font-bold font-mono-tech text-emerald-400">${efficiencyIdx} / 100</span>
+          </div>
+          <div class="p-3 rounded-xl bg-[#0B0F17] border border-[#1E293B]">
+            <span class="text-[11px] text-slate-400 block">Vyťaženie flotily</span>
+            <span class="text-xl font-bold font-mono-tech text-amber-400">${utilizationPct} %</span>
+          </div>
+          <div class="p-3 rounded-xl bg-[#0B0F17] border border-[#1E293B]">
+            <span class="text-[11px] text-slate-400 block">Voľné vozidlá</span>
+            <span class="text-xl font-bold font-mono-tech text-sky-300">${freeVehicles.length}</span>
+          </div>
+        </div>
+
+        <!-- Návrhy priradenia čakajúcich zásielok -->
+        <div class="space-y-2.5">
+          <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-300">Odporúčané priradenia pre čakajúce zásielky</h4>
+          ${
+            pairProposals.length > 0
+              ? pairProposals
+                  .map(
+                    ({ shipment, vehicle }) => `
+                    <div class="p-3.5 rounded-xl bg-[#0B0F17] border border-[#1E293B] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                      <div class="text-xs">
+                        <span class="font-mono-tech text-amber-300 font-semibold">${escapeHtml(shipment.id)}</span>
+                        <span class="text-white font-medium"> (${escapeHtml(shipment.origin)} → ${escapeHtml(shipment.destination)})</span>
+                        <div class="text-slate-400 mt-0.5">
+                          Odporúčané voľné vozidlo: <strong class="text-emerald-300">${escapeHtml(vehicle.plate)}</strong> • Vodič: <strong class="text-slate-200">${escapeHtml(vehicle.driver)}</strong>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onclick="applyAiAssignment('${shipment.id}', '${vehicle.id}')"
+                        class="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs shrink-0 cursor-pointer"
+                      >
+                        Priradiť a spustiť
+                      </button>
+                    </div>
+                  `
+                  )
+                  .join('')
+              : `<div class="p-3.5 rounded-xl bg-[#0B0F17] border border-[#1E293B] text-xs text-slate-400">
+                  Momentálne nie je žiadna čakajúca zásielka s voľným vozidlom na priradenie.
+                 </div>`
+          }
+        </div>
+
+        <!-- Upozornenia AETR -->
+        <div class="space-y-2">
+          <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-300">Kontrola prestávok AETR (≤ 60 min)</h4>
+          ${
+            lowAetrVehicles.length > 0
+              ? lowAetrVehicles
+                  .map(
+                    (v) => `
+                    <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 flex items-center justify-between gap-2 text-xs">
+                      <div>
+                        <strong class="text-amber-200">${escapeHtml(v.driver)}</strong>
+                        <span class="font-mono-tech text-slate-300"> (${escapeHtml(v.plate)})</span>
+                        <span class="text-amber-300 ml-1">• Zostáva ${formatMinutesToHm(v.aetrRemainingMin)}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onclick="takeAetrBreak('${v.id}'); renderAiDispatcherModal();"
+                        class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs cursor-pointer"
+                      >
+                        Čerpať pauzu 45m
+                      </button>
+                    </div>
+                  `
+                  )
+                  .join('')
+              : `<p class="text-xs text-emerald-300/90">Všetci vodiči majú dostatočný zostatok času jazdy podľa pravidiel AETR.</p>`
+          }
+        </div>
+      `;
+
+      refreshIcons();
+    }
+
+    function applyAiAssignment(shipmentId, vehicleId) {
+      const s = (appState.shipments || []).find((item) => item.id === shipmentId);
+      const v = (appState.vehicles || []).find((item) => item.id === vehicleId);
+      if (!s || !v) return;
+
+      s.vehiclePlate = v.plate;
+      s.driver = v.driver;
+      s.status = 'Na ceste';
+      s.progress = Math.max(15, Number(s.progress) || 0);
+      v.status = 'Aktívny';
+
+      renderOverviewSection();
+      if (appState.activeTab === 'vozovy-park') renderFleetSection();
+      if (appState.activeTab === 'analytika') renderAnalyticsSection();
+      renderAiDispatcherModal();
+
+      addJournalEntry(
+        `AI Dispečer priradil vozidlo ${v.plate} (${v.driver}) na zásielku ${s.id} a spustil prepravu.`,
+        'success',
+        s.id,
+        'prehlad'
+      );
+      showToast(`Zásielka ${s.id} bola priradená vozidlu ${v.plate}.`, 'success');
+      persistState();
+    }
+
+    /* =========================================================================
+       TERMINÁL VODIČA & ELEKTRONICKÝ PODPIS (e-POD CANVAS)
+       ========================================================================= */
+    let epodDrawing = false;
+    let epodHasStroke = false;
+
+    function openDriverTerminalModal() {
+      const modal = document.getElementById('driver-terminal-modal');
+      const sel = document.getElementById('dt-shipment-select');
+      if (!modal || !sel) return;
+
+      const shipments = appState.shipments || [];
+      sel.innerHTML = shipments
+        .map(
+          (s) =>
+            `<option value="${escapeHtml(s.id)}">${escapeHtml(s.id)} — ${escapeHtml(s.origin)} → ${escapeHtml(s.destination)} (${escapeHtml(s.status)})</option>`
+        )
+        .join('');
+
+      const preferred = shipments.find((s) => s.status === 'Na ceste') || shipments[0];
+      if (preferred) sel.value = preferred.id;
+
+      modal.classList.remove('hidden');
+      setupSignatureCanvas();
+      syncDriverTerminalSelection();
+      refreshIcons();
+    }
+
+    function syncDriverTerminalSelection() {
+      const sel = document.getElementById('dt-shipment-select');
+      const recInput = document.getElementById('dt-recipient-name');
+      const s = (appState.shipments || []).find((item) => item.id === sel?.value);
+      if (recInput && s) {
+        recInput.value = s.epodRecipient || s.recipient || '';
+      }
+      clearSignatureCanvas();
+    }
+
+    function setupSignatureCanvas() {
+      const canvas = document.getElementById('epod-canvas');
+      if (!canvas) return;
+
+      const rect = canvas.getBoundingClientRect();
+      const ratio = Math.max(1, window.devicePixelRatio || 1);
+      const cssWidth = Math.max(260, Math.floor(rect.width || 560));
+      const cssHeight = Math.max(130, Math.floor(rect.height || 160));
+
+      canvas.width = Math.floor(cssWidth * ratio);
+      canvas.height = Math.floor(cssHeight * ratio);
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#0F172A';
+      epodHasStroke = false;
+
+      if (canvas.dataset.bound === '1') return;
+      canvas.dataset.bound = '1';
+
+      const getCoords = (ev) => {
+        const r = canvas.getBoundingClientRect();
+        const clientX = ev.touches && ev.touches[0] ? ev.touches[0].clientX : ev.clientX;
+        const clientY = ev.touches && ev.touches[0] ? ev.touches[0].clientY : ev.clientY;
+        return {
+          x: ((clientX - r.left) / Math.max(1, r.width)) * (canvas.width / ratio),
+          y: ((clientY - r.top) / Math.max(1, r.height)) * (canvas.height / ratio),
+        };
+      };
+
+      const startDraw = (ev) => {
+        ev.preventDefault();
+        const c = canvas.getContext('2d');
+        if (!c) return;
+        const pt = getCoords(ev);
+        epodDrawing = true;
+        epodHasStroke = true;
+        c.beginPath();
+        c.moveTo(pt.x, pt.y);
+      };
+
+      const moveDraw = (ev) => {
+        if (!epodDrawing) return;
+        ev.preventDefault();
+        const c = canvas.getContext('2d');
+        if (!c) return;
+        const pt = getCoords(ev);
+        c.lineTo(pt.x, pt.y);
+        c.stroke();
+      };
+
+      const endDraw = () => {
+        epodDrawing = false;
+      };
+
+      canvas.addEventListener('mousedown', startDraw);
+      canvas.addEventListener('mousemove', moveDraw);
+      window.addEventListener('mouseup', endDraw);
+
+      canvas.addEventListener('touchstart', startDraw, { passive: false });
+      canvas.addEventListener('touchmove', moveDraw, { passive: false });
+      window.addEventListener('touchend', endDraw);
+    }
+
+    function clearSignatureCanvas() {
+      const canvas = document.getElementById('epod-canvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.restore();
+      epodHasStroke = false;
+    }
+
+    function driverActionLoading() {
+      const shipId = document.getElementById('dt-shipment-select')?.value;
+      const s = (appState.shipments || []).find((item) => item.id === shipId);
+      if (!s) return;
+      s.status = 'Na ceste';
+      s.progress = Math.max(25, Number(s.progress) || 0);
+      renderOverviewSection();
+      addJournalEntry(`Terminál vodiča: Potvrdené naloženie pre zásielku ${s.id}.`, 'info', s.id, 'prehlad');
+      showToast(`Naloženie pre ${s.id} bolo potvrdené.`, 'info');
+      persistState();
+    }
+
+    function driverActionTrafficJam() {
+      const shipId = document.getElementById('dt-shipment-select')?.value;
+      const s = (appState.shipments || []).find((item) => item.id === shipId);
+      if (!s) return;
+      s.eta = `${s.eta} (+25 min kolóna)`;
+      renderOverviewSection();
+      addJournalEntry(`Terminál vodiča: Nahlásená kolóna na trase pri zásielke ${s.id} (+25 min).`, 'warning', s.id, 'prehlad');
+      showToast(`Nahlásená kolóna pre ${s.id} (+25 min ETA).`, 'warning');
+      persistState();
+    }
+
+    function confirmDeliveryAndSaveSignature() {
+      const shipId = document.getElementById('dt-shipment-select')?.value;
+      const recipientName = (document.getElementById('dt-recipient-name')?.value || '').trim();
+      const canvas = document.getElementById('epod-canvas');
+      const s = (appState.shipments || []).find((item) => item.id === shipId);
+      if (!s) return;
+
+      let signatureDataUrl = s.epodSignature || null;
+      if (canvas && epodHasStroke) {
+        try {
+          signatureDataUrl = canvas.toDataURL('image/png');
+        } catch (_) {
+          signatureDataUrl = null;
+        }
+      }
+
+      s.status = 'Doručené';
+      s.progress = 100;
+      s.epodRecipient = recipientName || s.recipient || 'Príjemca';
+      s.epodTimestamp = getCurrentTimeShort().slice(0, 5);
+      s.eta = `Doručené o ${s.epodTimestamp}`;
+      if (signatureDataUrl) {
+        s.epodSignature = signatureDataUrl;
+      }
+
+      closeModal('driver-terminal-modal');
+      renderOverviewSection();
+      if (appState.activeTab === 'analytika') renderAnalyticsSection();
+
+      addJournalEntry(
+        `Potvrdené doručenie zásielky ${s.id} (e-POD: ${s.epodRecipient}) a uložené do CMR.`,
+        'success',
+        s.id,
+        'prehlad'
+      );
+      showToast(`Doručenie ${s.id} potvrdené a podpis prenesený do CMR.`, 'success');
+      persistState();
+    }
+
+    /* =========================================================================
+       ANALYTIKA A EXPORT DO CSV (UTF-8 BOM)
+       ========================================================================= */
+    function renderAnalyticsSection() {
+      const shipments = appState.shipments || [];
+      const total = shipments.length;
+      const revenue = shipments.reduce((sum, s) => sum + (Number(s.priceEur) || 0), 0);
+      const avgOrder = total > 0 ? revenue / total : 0;
+      const delivered = shipments.filter((s) => s.status === 'Doručené');
+      const onTimeCount = delivered.filter((s) => s.onTime !== false).length;
+      const otifPct = delivered.length > 0 ? Math.round((onTimeCount / delivered.length) * 100) : 100;
+      const totalTons = shipments.reduce((sum, s) => sum + (Number(s.weightKg) || 0), 0) / 1000;
+
+      const revEl = document.getElementById('ana-total-revenue');
+      const avgEl = document.getElementById('ana-avg-order');
+      const otifEl = document.getElementById('ana-otif-pct');
+      const tonsEl = document.getElementById('ana-total-tons');
+
+      if (revEl) revEl.textContent = formatEur(revenue);
+      if (avgEl) avgEl.textContent = formatEur(avgOrder);
+      if (otifEl) otifEl.textContent = `${otifPct} %`;
+      if (tonsEl) tonsEl.textContent = `${totalTons.toFixed(1).replace('.', ',')} t`;
+
+      // Rozdelenie podľa stavov
+      const statusBarsEl = document.getElementById('ana-status-bars');
+      if (statusBarsEl) {
+        const statuses = [
+          { name: 'Na ceste', color: 'bg-amber-400', count: shipments.filter((s) => s.status === 'Na ceste').length },
+          { name: 'Doručené', color: 'bg-emerald-400', count: delivered.length },
+          { name: 'Čaká', color: 'bg-sky-400', count: shipments.filter((s) => s.status === 'Čaká').length },
+        ];
+        statusBarsEl.innerHTML = statuses
+          .map((st) => {
+            const pct = total > 0 ? Math.round((st.count / total) * 100) : 0;
+            return `
+              <div class="space-y-1">
+                <div class="flex justify-between text-xs">
+                  <span class="text-slate-200 font-medium">${st.name}</span>
+                  <span class="font-mono-tech text-slate-400">${st.count} (${pct} %)</span>
+                </div>
+                <div class="w-full h-2.5 rounded-full bg-[#0B0F17] overflow-hidden">
+                  <div class="h-full rounded-full ${st.color}" style="width: ${pct}%"></div>
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+      }
+
+      // Najvyťaženejšie mestá SR
+      const hubsEl = document.getElementById('ana-top-hubs');
+      if (hubsEl) {
+        const counts = SLOVAK_HUBS.map((h) => ({
+          name: h.name,
+          cnt: shipments.filter((s) => s.origin === h.name || s.destination === h.name).length,
+        })).sort((a, b) => b.cnt - a.cnt);
+
+        hubsEl.innerHTML = counts
+          .slice(0, 5)
+          .map(
+            (item, i) => `
+              <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-[#0B0F17] border border-[#1E293B] text-xs">
+                <span class="text-slate-200"><strong class="font-mono-tech text-amber-300 mr-1.5">#${i + 1}</strong>${escapeHtml(item.name)}</span>
+                <span class="font-mono-tech text-slate-300">${item.cnt} prepráv</span>
+              </div>
+            `
+          )
+          .join('');
+      }
+
+      // Podľa typu vozidla
+      const vehEl = document.getElementById('ana-vehicle-breakdown');
+      if (vehEl) {
+        const types = Object.keys(VEHICLE_SPECS);
+        vehEl.innerHTML = types
+          .map((t) => {
+            const matching = shipments.filter((s) => s.vehicleType === t);
+            const sumEur = matching.reduce((acc, item) => acc + (Number(item.priceEur) || 0), 0);
+            return `
+              <div class="p-2.5 rounded-xl bg-[#0B0F17] border border-[#1E293B] flex items-center justify-between text-xs">
+                <div>
+                  <div class="text-white font-medium">${escapeHtml(t)}</div>
+                  <div class="text-slate-400">${matching.length} zásielok</div>
+                </div>
+                <span class="font-mono-tech text-emerald-400 font-semibold">${formatEur(sumEur)}</span>
+              </div>
+            `;
+          })
+          .join('');
+      }
+    }
+
+    function escapeCsvCell(val) {
+      const str = String(val ?? '');
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+
+    function exportShipmentsCsv() {
+      const shipments = appState.shipments || [];
+      const headers = ['ID zásielky', 'Odoslanie', 'Určenie', 'Náklad', 'Hmotnosť (kg)', 'Vodič', 'ŠPZ', 'Stav', 'ETA', 'Cena (EUR)'];
+      const rows = shipments.map((s) =>
+        [
+          escapeCsvCell(s.id),
+          escapeCsvCell(s.origin),
+          escapeCsvCell(s.destination),
+          escapeCsvCell(s.cargo),
+          escapeCsvCell(s.weightKg),
+          escapeCsvCell(s.driver),
+          escapeCsvCell(s.vehiclePlate),
+          escapeCsvCell(s.status),
+          escapeCsvCell(s.eta),
+          escapeCsvCell(Number(s.priceEur) || 0),
+        ].join(';')
+      );
+
+      const csvContent = '\uFEFF' + [headers.map(escapeCsvCell).join(';'), ...rows].join('\r\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `TATRA_CARGO_OS_prepravy_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      addJournalEntry(`Exportovaný report prepráv do súboru CSV (${shipments.length} záznamov).`, 'info', null, 'analytika');
+      showToast('CSV report bol vyexportovaný.', 'success');
+    }
+
+    /* =========================================================================
+       RESET DEMO DÁT A GLOBÁLNE POSLÚCHAČE
+       ========================================================================= */
+    function requestResetDemo() {
+      openConfirmModal(
+        'Obnoviť pôvodné ukážkové dáta?',
+        'Všetky aktuálne zásielky, zmeny stavov, pridané vozidlá a záznamy v denníku budú nahradené čistými ukážkovými dátami.',
+        () => {
+          stopGpsTicker();
+          localStorage.removeItem(STORAGE_KEY);
+          appState = createSeedState();
+          persistState();
+          switchTab('prehlad');
+          renderOverviewSection();
+          renderFleetSection();
+          renderAnalyticsSection();
+          renderJournal();
+          showToast('Pôvodné ukážkové dáta boli obnovené.', 'success');
+        }
+      );
+    }
+
+    document.addEventListener('click', (event) => {
+      const dd = document.getElementById('journal-dropdown');
+      const wrapper = document.getElementById('journal-wrapper');
+      if (dd && !dd.classList.contains('hidden') && wrapper && !wrapper.contains(event.target)) {
+        dd.classList.add('hidden');
+      }
+    });
+
+    window.addEventListener('error', (event) => {
+      const banner = document.getElementById('global-error-banner');
+      const textEl = document.getElementById('global-error-text');
+      if (banner && textEl) {
+        textEl.textContent = `Upozornenie aplikácie: ${event.message || 'Neošetrená chyba skriptu'}`;
+        banner.classList.remove('hidden');
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      const dtModal = document.getElementById('driver-terminal-modal');
+      if (dtModal && !dtModal.classList.contains('hidden')) {
+        setupSignatureCanvas();
+      }
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      try {
+        startClockLoop();
+        renderJournal();
+        switchTab(appState.activeTab || 'prehlad');
+        renderOverviewSection();
+        renderFleetSection();
+        renderAnalyticsSection();
+        if (appState.gpsRunning) {
+          startGpsTicker();
+        }
+        refreshIcons();
+      } catch (err) {
+        console.error('Chyba pri inicializácii aplikácie:', err);
+      }
+    });
+  </script>
+</body>
+</html>
